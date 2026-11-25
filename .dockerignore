@@ -1,0 +1,25 @@
+# Keep the Docker build context to source only. Never send runtime state,
+# secrets, media, logs or VCS metadata to the Docker daemon.
+**
+
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!web/
+!web/**
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+
+# Re-exclude anything sensitive that could appear under included dirs
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.db
+**/*.log
+**/*.mp4
+**/*.flv
+**/testdata/private/**

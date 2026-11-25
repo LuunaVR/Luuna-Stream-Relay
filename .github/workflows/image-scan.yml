@@ -1,0 +1,61 @@
+name: Image Scan
+
+# Scans the container image (Debian packages, FFmpeg, the Go binary) for known
+# HIGH and CRITICAL vulnerabilities that already have a fix, and the Dockerfiles
+# for risky settings. New advisories appear without any change here, so it also
+# runs weekly. Trivy is a pinned release verified by checksum, not a third-party
+# action. Results go in the job log (code scanning needs a paid plan).
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - go.mod
+      - deploy/**
+      - .github/workflows/image-scan.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - go.mod
+      - deploy/**
+      - .github/workflows/image-scan.yml
+  schedule:
+    - cron: "41 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-scan-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Trivy
+        run: |
+          set -eu
+          version=0.76.2
+          sha=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          curl -fsSLo "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_Linux-64bit.tar.gz"
+          echo "$sha  $RUNNER_TEMP/trivy.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/trivy" trivy
+      - name: Scan Dockerfiles
+        run: >
+          "$RUNNER_TEMP/trivy/trivy" config --disable-telemetry --skip-version-check
+          --severity HIGH,CRITICAL --exit-code 1 .
+      - name: Build image
+        run: docker build --build-arg VERSION=scan -t luuna-relay:scan .
+      - name: Scan image
+        run: >
+          "$RUNNER_TEMP/trivy/trivy" image --disable-telemetry --skip-version-check
+          --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          luuna-relay:scan

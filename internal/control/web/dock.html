@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Luuna Stream Relay dock</title>
+<link rel="stylesheet" href="/assets/base.css">
+<link rel="stylesheet" href="/assets/dock.css">
+</head>
+<body>
+<main class="dock">
+
+  <section id="dLogin" class="stack" hidden>
+    <p class="note muted" id="dLoginMsg">Open the dock link from the dashboard, Connections tab</p>
+  </section>
+
+  <section id="dMain" class="stack" hidden>
+    <div class="head">
+      <i id="dDot" class="dot off"></i>
+      <b id="dState" data-tip="">Connecting</b>
+      <span id="dSub" class="muted num"></span>
+      <span id="dMode" class="chip" data-tip="">-</span>
+    </div>
+
+    <button id="dToggle" class="btn primary big wide" type="button" disabled>Start Stream</button>
+
+    <div class="path">
+      <span id="pObs" class="p" data-tip=""><i class="dot off"></i>OBS</span>
+      <span id="pRelay" class="p" data-tip=""><i class="dot off"></i>Relay</span>
+      <span id="pOut" class="p" data-tip=""><i class="dot off"></i><span id="pOutName">Twitch</span></span>
+    </div>
+
+    <div class="nums num">
+      <span data-tip="Bitrate from OBS">In <b id="nIn">0</b></span>
+      <span data-tip="Bitrate to the destination">Out <b id="nOut">0</b></span>
+      <span data-tip="Frame rate"><b id="nFps">-</b> fps</span>
+    </div>
+
+    <div id="dOutage" class="alert-line outage-line" hidden>
+      <span>Ends in <b id="dOutageTime" class="num">0:00</b></span>
+      <button id="dAdd" class="btn small" type="button">Add Time</button>
+    </div>
+    <p id="dAlert" class="alert-line" hidden></p>
+    <a class="foot-link" href="/" target="_blank" rel="noopener noreferrer">Open Dashboard</a>
+  </section>
+</main>
+
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmBody"></p>
+  <div class="btns">
+    <button id="confirmNo" class="btn ghost" type="button">Cancel</button>
+    <button id="confirmYes" class="btn primary" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<div id="tip" role="tooltip" hidden></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/dock.js"></script>
+</body>
+</html>

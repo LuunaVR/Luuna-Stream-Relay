@@ -1,0 +1,20 @@
+# Caddy obtains and renews the certificate for LSR_DOMAIN by itself (a public
+# DNS name pointing at this server, ports 80 and 443 reachable).
+{$LSR_DOMAIN} {
+	encode zstd gzip
+
+	# A picture upload is the largest request the relay accepts (20 MiB).
+	request_body {
+		max_size 22MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	# Caddy adds the real client address in X-Forwarded-For; the relay believes
+	# it only from this proxy's fixed address (control.trusted_proxies).
+	reverse_proxy relay:8080
+}

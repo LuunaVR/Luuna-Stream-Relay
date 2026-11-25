@@ -1,0 +1,23 @@
+{
+  "ingest": { "listen": "127.0.0.1:1935" },
+  "control": { "listen": "127.0.0.1:8080", "admin_token_file": "secrets/admin.token" },
+  "publishing": { "allow_private_test": false, "public_unlock": false },
+  "data_dir": "data",
+  "channels": [
+    {
+      "id": "dev",
+      "ingest_key_sha256": "REPLACE_WITH_OUTPUT_OF_lsr-dev_keygen_0000000000000000000000000",
+      "fallback_clip": "fallback.flv",
+      "output": {
+        "server_url": "rtmp://127.0.0.1:19350/app",
+        "stream_key_file": "secrets/output.key",
+        "mode": "local"
+      },
+      "delay_ms": 2000,
+      "stall_timeout_ms": 1500,
+      "return_stable_ms": 3000,
+      "max_fallback_s": 600,
+      "require_fallback": true
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "ingest": { "listen": "0.0.0.0:1935", "max_conns": 8 },
+  "control": { "listen": "0.0.0.0:8080", "admin_token_file": "/run/secrets/luuna-relay/admin.token" },
+  "publishing": { "allow_private_test": false, "public_unlock": false, "local_hosts": ["fakesink"] },
+  "channels": [
+    {
+      "id": "dev",
+      "ingest_key_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "fallback_clip": "/run/secrets/luuna-relay/fallback.flv",
+      "output": {
+        "server_url": "rtmp://fakesink:19350/app",
+        "stream_key_file": "/run/secrets/luuna-relay/output.key",
+        "mode": "local"
+      },
+      "delay_ms": 2000,
+      "stall_timeout_ms": 1500,
+      "return_stable_ms": 3000,
+      "max_fallback_s": 600
+    }
+  ]
+}

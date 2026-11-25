@@ -1,0 +1,26 @@
+# Gitleaks configuration for Luuna Stream Relay.
+# Uses the maintained default rule set plus project-specific secret formats.
+# Path/identity/network privacy rules live in internal/privacy (run together
+# via cmd/lsr-privacyscan). Keep allowlists narrow and reviewed.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "luuna-relay-ingest-key"
+description = "Luuna Stream Relay ingest key"
+regex = '''\blsr_[A-Za-z0-9_-]{40,}'''
+
+[[rules]]
+id = "twitch-stream-key"
+description = "Twitch stream key"
+regex = '''\blive_\d{5,}_[A-Za-z0-9]{20,}'''
+
+[[rules]]
+id = "twitch-oauth-token"
+description = "Twitch chat/OAuth token"
+regex = '''(?i)\boauth:[a-z0-9]{20,}'''
+
+[allowlist]
+description = "Runtime directory is never published; synthetic test tokens are built at runtime"
+paths = ['''^\.local/''']

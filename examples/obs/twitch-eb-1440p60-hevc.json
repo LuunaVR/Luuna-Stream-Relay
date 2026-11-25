@@ -1,0 +1,31 @@
+{
+  "meta": { "service": "IVS", "schema_version": "2025-01-25", "config_id": "local-capture" },
+  "ingest_endpoints": [ { "protocol": "RTMP", "url_template": "rtmp://127.0.0.1:19352/app/{stream_key}" } ],
+  "encoder_configurations": [
+    {
+      "type": "obs_nvenc_hevc_tex",
+      "width": 2560,
+      "height": 1440,
+      "framerate": { "numerator": 60, "denominator": 1 },
+      "gpu_scale_type": "OBS_SCALE_BICUBIC",
+      "settings": {
+        "adaptive_quantization": true,
+        "bf": 2,
+        "bitrate": 9000,
+        "keyint_sec": 2,
+        "lookahead": true,
+        "multipass": "qres",
+        "opts": "lookaheadDepth=4",
+        "preset": "p5",
+        "profile": "main",
+        "rate_control": "CBR",
+        "tune": "hq"
+      },
+      "canvas_index": 0
+    }
+  ],
+  "audio_configurations": {
+    "live": [ { "codec": "aac", "track_id": 0, "channels": 2, "settings": { "bitrate": 192 } } ],
+    "vod": [ { "codec": "aac", "track_id": 1, "channels": 2, "settings": { "bitrate": 192 } } ]
+  }
+}

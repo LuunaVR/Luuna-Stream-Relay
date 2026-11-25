@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Luuna Stream Relay</title>
+<link rel="stylesheet" href="/assets/base.css">
+<link rel="stylesheet" href="/assets/dashboard.css">
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <div class="login-card">
+    <h1 class="login-title">Luuna Stream Relay</h1>
+    <p class="login-sub">Keeps your Twitch stream online</p>
+    <button id="twitchSignIn" class="btn primary big wide" type="button" hidden>Connect Twitch</button>
+    <div id="tokenBlock" hidden>
+      <label class="sr-only" for="tokenInput">Operator Token</label>
+      <input id="tokenInput" class="field" type="password" placeholder="Operator Token" autocomplete="off" spellcheck="false">
+      <button id="signIn" class="btn wide" type="button">Sign In</button>
+    </div>
+    <p id="loginError" class="note bad" role="alert" hidden></p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="top">
+    <h1>Luuna Stream Relay</h1>
+    <select id="channelSelect" class="field" aria-label="Channel" hidden></select>
+    <span id="modeChip" class="chip" data-tip="">-</span>
+    <span id="viewChip" class="chip" data-tip="You are seeing the dashboard the way a streamer does. Open the account menu to go back" hidden>User View</span>
+    <span class="spacer"></span>
+    <span id="relayChip" class="chip" data-tip="The page cannot reach the relay right now" hidden><i id="relayDot" class="dot"></i><span id="relayText">Connecting</span></span>
+    <div class="menu-wrap">
+      <button id="userBtn" class="chip" type="button" aria-haspopup="menu" aria-expanded="false"><span id="userAvatar" class="avatar"></span><span id="userName">Account</span></button>
+      <div id="userMenu" class="menu" role="menu" hidden>
+        <div id="menuWho" class="who"></div>
+        <button id="menuView" role="menuitem" type="button" hidden><span id="iconView"></span><span id="menuViewText">User View</span></button>
+        <button id="menuOut" role="menuitem" type="button"><span id="iconOut"></span>Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="tabwrap">
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" id="tab-dashboard" data-tab="dashboard" aria-selected="true" aria-controls="panel-dashboard" type="button">Dashboard</button>
+      <button class="tab" role="tab" id="tab-fallback" data-tab="fallback" aria-selected="false" aria-controls="panel-fallback" type="button">Fallback</button>
+      <button class="tab" role="tab" id="tab-connections" data-tab="connections" aria-selected="false" aria-controls="panel-connections" type="button">Connections</button>
+      <button class="tab" role="tab" id="tab-advanced" data-tab="advanced" aria-selected="false" aria-controls="panel-advanced" type="button">Advanced</button>
+      <button class="tab" role="tab" id="tab-admin" data-tab="admin" aria-selected="false" aria-controls="panel-admin" type="button" hidden>Admin</button>
+    </nav>
+  </div>
+
+  <!-- Dashboard -->
+  <main id="panel-dashboard" class="panel" role="tabpanel" aria-labelledby="tab-dashboard">
+    <section class="card hero" aria-labelledby="stateText">
+      <div class="hero-top">
+        <div class="state">
+          <i id="stateDot" class="dot off"></i>
+          <div>
+            <h2 id="stateText" data-tip="">Connecting</h2>
+            <p id="stateSub" class="sub"></p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button id="toggle" class="btn primary big" type="button" disabled>Start Stream</button>
+        </div>
+      </div>
+      <div class="path" aria-label="Signal path">
+        <div id="nodeObs" class="node" data-tip=""><span id="iconObs"></span><div><b>OBS</b><span id="obsSub" class="s">-</span></div></div>
+        <i id="link1" class="link"></i>
+        <div id="nodeRelay" class="node" data-tip=""><span id="iconRelay"></span><div><b>Relay</b><span id="relaySub" class="s">-</span></div></div>
+        <i id="link2" class="link"></i>
+        <div id="nodeOut" class="node" data-tip=""><span id="iconOut2"></span><div><b id="outName">Twitch</b><span id="outSub" class="s">-</span></div></div>
+      </div>
+      <div id="outage" class="outage" hidden>
+        <div class="otext"><span>Stream ends in</span> <b id="outageTime" class="num">0:00</b> <span class="muted">unless OBS reconnects</span></div>
+        <button id="outageAdd" class="btn small" type="button">Add Time</button>
+      </div>
+      <div id="alerts" class="alerts" aria-live="polite"></div>
+    </section>
+
+    <section class="card" aria-labelledby="chartTitle">
+      <div class="cardhead">
+        <h3 id="chartTitle">Bitrate</h3>
+        <div class="legend"><span><i class="k-in"></i>Input</span><span><i class="k-out"></i>Output</span><div id="chartZoom" class="seg small" role="radiogroup" aria-label="Time shown" hidden></div></div>
+      </div>
+      <div class="statsline num">
+        <div class="stat" data-tip="Bitrate arriving from OBS"><h3>Input</h3><div class="v"><span id="tIn">0</span><small>Mbps</small></div></div>
+        <div class="stat" data-tip="Bitrate going to the destination"><h3>Output</h3><div class="v"><span id="tOut">0</span><small>Mbps</small></div></div>
+        <div class="stat" data-tip="Measured from the stream's own timestamps"><h3>Frame Rate</h3><div class="v"><span id="tFps">-</span><small id="uFps">fps</small></div></div>
+      </div>
+      <canvas id="chart" aria-label="Input and output bitrate over time, in Mbps"></canvas>
+    </section>
+  </main>
+
+  <!-- Fallback -->
+  <main id="panel-fallback" class="panel" role="tabpanel" aria-labelledby="tab-fallback" hidden>
+    <section class="card" aria-labelledby="fbTitle">
+      <div class="cardhead">
+        <h3 id="fbTitle" data-tip="What viewers see while OBS is away. The relay switches to it automatically">Fallback</h3>
+      </div>
+      <div id="fbChoices" class="choices" role="radiogroup" aria-label="Fallback type">
+        <button type="button" role="radio" class="choice" data-src="black" aria-checked="true" data-tip="A plain black picture with silence. It is made for you as soon as OBS has connected one time">
+          <b>Black Screen</b><i class="pill" hidden>Active</i>
+        </button>
+        <button type="button" role="radio" class="choice" data-src="image" aria-checked="false" data-tip="A still picture, fitted to your stream size">
+          <b>Image</b><i class="pill" hidden>Active</i>
+        </button>
+        <button type="button" role="radio" class="choice" data-src="video" aria-checked="false" data-tip="Upload a video and the relay prepares it, coming soon">
+          <b>Video</b><i class="pill" hidden>Active</i>
+        </button>
+        <button type="button" role="radio" class="choice" data-src="record" aria-checked="false" data-tip="Records what OBS sends so it matches your encoder exactly, show your fallback scene in OBS first">
+          <b>Record</b><i class="pill" hidden>Active</i>
+        </button>
+      </div>
+
+      <div id="pImage" class="fbpanel" hidden>
+        <div class="line">
+          <input id="imageFile" class="sr-only" type="file" accept="image/png,image/jpeg">
+          <button id="imagePick" class="btn" type="button" data-tip="PNG or JPEG. It becomes your fallback as soon as you pick it">Choose Image</button>
+        </div>
+      </div>
+
+      <div id="pVideo" class="fbpanel" hidden>
+        <div class="line"><button class="btn" type="button" disabled>Upload Video</button><span class="soon">Soon</span></div>
+      </div>
+
+      <div id="pRecord" class="fbpanel" hidden>
+        <div class="line">
+          <div id="recQuick" class="seg" role="radiogroup" aria-label="Seconds to record">
+            <button type="button" role="radio" aria-checked="true" data-sec="15">15</button>
+            <button type="button" role="radio" aria-checked="false" data-sec="30">30</button>
+            <button type="button" role="radio" aria-checked="false" data-sec="60">60</button>
+          </div>
+          <span id="recUnit" class="muted">seconds</span>
+          <button id="recStart" class="btn rec" type="button" data-tip="Show your fallback scene in OBS first">Record</button>
+          <button id="recCancel" class="btn ghost" type="button" hidden>Cancel</button>
+        </div>
+        <div id="recBarWrap" class="bar" hidden><i id="recBar"></i></div>
+        <p id="recMsg" class="note" aria-live="polite"></p>
+      </div>
+
+      <p id="fbNote" class="note muted" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="flTitle">
+      <div class="cardhead">
+        <h3 id="flTitle" data-tip="How many of your frames can go missing for a few seconds before the stream switches to the fallback. Choppy video below this stays live, and it only switches back once things are much better, so it does not flip back and forth. At 100% it only switches when the video stops completely">Trigger On Frame Drops</h3>
+        <b id="flValue" class="num">60%</b>
+      </div>
+      <input id="flRange" class="range" type="range" min="10" max="100" step="5" value="60" aria-label="Dropped frames that switch to the fallback, in percent" disabled>
+      <div class="ticks num" aria-hidden="true"><span>10%</span><span>100%</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="olTitle">
+      <div class="cardhead">
+        <h3 id="olTitle" data-tip="How long the stream may stay on the fallback before it ends. Add Time on the Dashboard or the OBS dock starts the countdown again">Max Fallback Time</h3>
+        <b id="olValue" class="num">10 min</b>
+      </div>
+      <input id="olRange" class="range" type="range" min="5" max="30" step="1" value="10" aria-label="Maximum fallback time in minutes" disabled>
+      <div class="ticks num" aria-hidden="true"><span>5</span><span>10</span><span>15</span><span>20</span><span>25</span><span>30</span></div>
+    </section>
+  </main>
+
+  <!-- Connections -->
+  <main id="panel-connections" class="panel" role="tabpanel" aria-labelledby="tab-connections" hidden>
+    <div class="cols">
+      <section class="card" aria-labelledby="twTitle">
+        <div class="cardhead"><h3 id="twTitle">Twitch</h3><span id="twBadge" class="badge">-</span></div>
+        <div class="who-row"><span id="twAvatar" class="avatar big"></span><div><div id="twName" class="name">-</div><div id="twLogin" class="muted"></div></div></div>
+        <div class="btnrow mt">
+          <button id="twConnect" class="btn small primary" type="button" hidden data-tip="Lets the relay read your stream key when you start streaming. Nothing is stored, and you stay signed in either way">Connect Twitch</button>
+          <button id="twDisc" class="btn small ghost" type="button" hidden data-tip="The relay forgets your Twitch connection and cannot start your stream until you connect again. You stay signed in">Disconnect</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="obsTitle">
+        <div class="cardhead"><h3 id="obsTitle">Getting Started</h3></div>
+        <ol id="obsSteps" class="steps"></ol>
+      </section>
+    </div>
+  </main>
+
+  <!-- Advanced -->
+  <main id="panel-advanced" class="panel" role="tabpanel" aria-labelledby="tab-advanced" hidden>
+    <section class="card" aria-labelledby="toolsTitle">
+      <div class="cardhead"><h3 id="toolsTitle">Tools</h3></div>
+      <div class="rows">
+        <div class="row">
+          <span class="k" data-tip="Sends the fallback video now, even while OBS is working. Useful to test it or to hide something for a moment">Force Fallback</span>
+          <div id="fbToggle" class="seg small" role="radiogroup" aria-label="Force Fallback"><button id="fbOn" role="radio" type="button" disabled>On</button><button id="fbOff" class="offbtn" role="radio" type="button" disabled>Off</button></div>
+        </div>
+        <div class="row">
+          <span class="k" data-tip="On: Start sends a private Twitch test that nobody can watch and that does not notify your followers. Turn it off to go live for real">Test Broadcast</span>
+          <div id="tbToggle" class="seg small" role="radiogroup" aria-label="Test Broadcast"><button id="tbOn" role="radio" type="button" disabled>On</button><button id="tbOff" class="offbtn" role="radio" type="button" disabled>Off</button></div>
+        </div>
+      </div>
+    </section>
+    <div class="cols">
+      <section class="card" aria-labelledby="trTitle"><div class="cardhead"><h3 id="trTitle">Tracks</h3></div><div id="tracks" class="rows"></div></section>
+      <section class="card" aria-labelledby="ctTitle"><div class="cardhead"><h3 id="ctTitle">Counters</h3></div><div id="counters" class="rows"></div></section>
+    </div>
+    <div class="cols">
+      <section class="card" aria-labelledby="sysTitle"><div class="cardhead"><h3 id="sysTitle">Stream</h3></div><div id="streamRows" class="rows"></div></section>
+      <section class="card" aria-labelledby="evTitle"><div class="cardhead"><h3 id="evTitle">Recent Events</h3></div><ul id="events" class="events"></ul></section>
+    </div>
+  </main>
+
+  <!-- Admin -->
+  <main id="panel-admin" class="panel" role="tabpanel" aria-labelledby="tab-admin" hidden>
+    <section class="card" aria-labelledby="relayTitle">
+      <div class="cardhead"><h3 id="relayTitle" data-tip="How busy the relay server is. Only admins see this">Relay</h3></div>
+      <div id="sysRows" class="rows"></div>
+    </section>
+
+    <section class="card" aria-labelledby="usageTitle">
+      <div class="cardhead">
+        <h3 id="usageTitle" data-tip="How much the relay was used. A session counts in the period it ended, and sessions running now are included">Usage</h3>
+        <div id="admRange" class="seg" role="radiogroup" aria-label="Period">
+          <button type="button" role="radio" aria-checked="false" data-range="24h">24h</button>
+          <button type="button" role="radio" aria-checked="true" data-range="7d">7d</button>
+          <button type="button" role="radio" aria-checked="false" data-range="30d">30d</button>
+          <button type="button" role="radio" aria-checked="false" data-range="all">All</button>
+        </div>
+      </div>
+      <div class="statsline num">
+        <div class="stat" data-tip="Streams running right now"><h3>Streaming Now</h3><div class="v"><span id="aNow">0</span></div></div>
+        <div class="stat" data-tip="Time connected to Twitch, all streamers"><h3>Stream Hours</h3><div class="v"><span id="aHours">0</span><small>h</small></div></div>
+        <div class="stat" data-tip="Streams that ended in this period, plus the ones running"><h3>Sessions</h3><div class="v"><span id="aSessions">0</span></div></div>
+        <div class="stat" data-tip="Sent to Twitch"><h3>Data Out</h3><div class="v"><span id="aOut">0</span><small id="aOutU">GB</small></div></div>
+        <div class="stat" data-tip="Received from OBS"><h3>Data In</h3><div class="v"><span id="aIn">0</span><small id="aInU">GB</small></div></div>
+        <div class="stat" data-tip="Time spent on the fallback video while streaming"><h3>On Fallback</h3><div class="v"><span id="aFallback">0</span><small>h</small></div></div>
+      </div>
+      <div id="dayBars" class="bars" aria-label="Stream hours per day"></div>
+      <p id="dayNote" class="note muted"></p>
+    </section>
+
+    <section class="card" aria-labelledby="admChTitle">
+      <div class="cardhead"><h3 id="admChTitle">Channels</h3></div>
+      <div class="tablewrap"><table><thead><tr><th>Channel</th><th>Owner</th><th>Mode</th><th>State</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="admChannels"></tbody></table></div>
+    </section>
+
+    <section class="card" aria-labelledby="admStTitle">
+      <div class="cardhead"><h3 id="admStTitle" data-tip="Each streamer's use over the period chosen above">By Streamer</h3></div>
+      <div class="tablewrap"><table><thead><tr><th>Streamer</th><th>Hours</th><th>Sessions</th><th>Longest</th><th>Data Out</th><th>Bitrate</th><th>On Fallback</th><th>Last Stream</th></tr></thead><tbody id="admStreamers"></tbody></table></div>
+    </section>
+
+    <section class="card" aria-labelledby="admUsTitle">
+      <div class="cardhead"><h3 id="admUsTitle">Users</h3></div>
+      <div class="tablewrap"><table><thead><tr><th>User</th><th>Role</th><th>Twitch</th><th>Channels</th><th>Sessions</th><th>Dock Links</th><th></th></tr></thead><tbody id="admUsers"></tbody></table></div>
+    </section>
+
+    <section class="card" aria-labelledby="admSeTitle">
+      <div class="cardhead"><h3 id="admSeTitle">Recent Sessions</h3></div>
+      <div class="tablewrap"><table><thead><tr><th>Ended</th><th>Streamer</th><th>Mode</th><th>Length</th><th>Data Out</th><th>On Fallback</th><th>Ended Because</th></tr></thead><tbody id="admSessions"></tbody></table></div>
+    </section>
+
+    <section class="card" aria-labelledby="admLogTitle">
+      <div class="cardhead">
+        <h3 id="admLogTitle" data-tip="Recent activity of the relay. Anything that looks like a credential is hidden">Logs</h3>
+        <div class="logtools">
+          <select id="logLevel" class="field small" aria-label="Lowest level">
+            <option value="info">Info</option><option value="warn">Warnings</option><option value="error">Errors</option><option value="debug">Everything</option>
+          </select>
+          <select id="logChannel" class="field small" aria-label="Channel"><option value="">All Channels</option></select>
+          <input id="logSearch" class="field small" type="search" placeholder="Search" aria-label="Search the logs" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <ul id="logList" class="logs"></ul>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="footVersion">Luuna Stream Relay</span>
+    <a id="footRepo" href="#" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <button id="footCredits" type="button">Credits</button>
+  </footer>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmBody"></p>
+  <div class="btns">
+    <button id="confirmNo" class="btn ghost" type="button">Cancel</button>
+    <button id="confirmYes" class="btn primary" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<dialog id="creditsDialog" class="wide" aria-labelledby="creditsTitle">
+  <h2 id="creditsTitle">Credits</h2>
+  <div class="credits">
+    <p>I'm a strong advocate for open source software. This relay is built in the open so anyone can read it, run it themselves and make it better, and it exists only because of the open source work of others</p>
+    <p><b>OBS Studio</b> and its contributors, whose encoder and Enhanced Broadcasting code this relay is built to work with</p>
+    <p><b>Twitch</b> and <b>Amazon IVS</b> for publishing how Enhanced Broadcasting and the multitrack format work</p>
+    <p><b>FFmpeg</b> and <b>x265</b>, which prepare the fallback pictures and check streams</p>
+    <p><b>Go</b>, in which the relay is written with only its standard library</p>
+    <p class="muted">Thank you to everyone behind them</p>
+  </div>
+  <div class="btns">
+    <button id="creditsClose" class="btn" type="button">Close</button>
+  </div>
+</dialog>
+
+<div id="tip" role="tooltip" hidden></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/app.js"></script>
+<script src="/assets/chart.js"></script>
+<script src="/assets/tab-dashboard.js"></script>
+<script src="/assets/tab-fallback.js"></script>
+<script src="/assets/tab-connections.js"></script>
+<script src="/assets/tab-advanced.js"></script>
+<script src="/assets/tab-admin.js"></script>
+<script src="/assets/boot.js"></script>
+</body>
+</html>

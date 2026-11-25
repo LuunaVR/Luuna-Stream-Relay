@@ -1,0 +1,146 @@
+name: CI
+
+# Tests, static checks, the publication gate and a container smoke test. Runs on
+# every push to main and every pull request; read-only permissions.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # the release workflow runs the same checks first
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -trimpath -mod=readonly
+  GOTOOLCHAIN: local
+
+jobs:
+  test-linux:
+    name: Test Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -encoders | grep libx265
+      - name: gofmt
+        run: |
+          out="$(gofmt -l cmd internal)"
+          if [ -n "$out" ]; then echo "These files need gofmt:"; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: staticcheck
+        run: GOFLAGS=-mod=mod go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: go test -race
+        run: go test -race -count=1 -timeout 20m ./...
+      - name: Build
+        run: go build -o "$RUNNER_TEMP/bin/" ./cmd/...
+
+  test-windows:
+    name: Test Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -count=1 -timeout 20m ./...
+
+  privacy:
+    name: Privacy Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - name: Install Gitleaks
+        run: ./scripts/install-tools.sh
+      - name: Scan
+        run: ./scripts/privacy-scan.sh
+
+  workflows:
+    name: Lint Workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: ./scripts/install-tools.sh
+      - name: Lint
+        run: ./.local/tools/actionlint/actionlint
+
+  image:
+    name: Docker Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --build-arg VERSION=ci -t luuna-relay:ci .
+      - name: Check image contents
+        run: |
+          docker run --rm --entrypoint ffmpeg luuna-relay:ci -hide_banner -encoders | grep libx265
+          test "$(docker run --rm --entrypoint id luuna-relay:ci -u)" = 10001
+      - name: Smoke test
+        run: |
+          set -eu
+          dir="$RUNNER_TEMP/relay-smoke"
+          mkdir -p "$dir/secrets"
+          head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' | sed 's/^/lsr_/' > "$dir/secrets/admin.token"
+          hash="$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)"
+          cat > "$dir/relay.json" <<EOF
+          {
+            "ingest": {"listen": "0.0.0.0:1935"},
+            "control": {"listen": "0.0.0.0:8080", "admin_token_file": "/etc/luuna-relay/secrets/admin.token"},
+            "publishing": {"allow_private_test": false, "public_unlock": false},
+            "data_dir": "/var/lib/luuna-relay",
+            "channels": [{
+              "id": "smoke", "ingest_key_sha256": "$hash",
+              "output": {"server_url": "rtmp://127.0.0.1:19350/app", "stream_key_file": "/etc/luuna-relay/secrets/admin.token", "mode": "local"}
+            }]
+          }
+          EOF
+          chmod -R a+rX "$dir"
+          docker run -d --name relay-smoke --read-only --tmpfs /tmp --tmpfs /var/lib/luuna-relay:uid=10001,gid=10001,mode=0700 \
+            -v "$dir:/etc/luuna-relay:ro" -p 127.0.0.1:18080:8080 luuna-relay:ci
+          for _ in $(seq 1 30); do
+            s="$(docker inspect --format '{{.State.Health.Status}}' relay-smoke)"
+            [ "$s" = healthy ] && break
+            sleep 2
+          done
+          docker logs relay-smoke
+          test "$s" = healthy
+          curl -fsS http://127.0.0.1:18080/readyz
+          curl -fsS http://127.0.0.1:18080/api/v1/about | grep '"version":"ci"'
+          docker rm -f relay-smoke

@@ -1,0 +1,18 @@
+# Normalise line endings in the repository; scripts and deployment files must be
+# LF so they run on Linux (including inside containers) whatever the checkout.
+* text=auto eol=lf
+*.go text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+Dockerfile text eol=lf
+Caddyfile text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+
+# Binary test fixtures (a short capture from OBS's NVENC encoder: colour bars).
+*.flv binary
+*.png binary
+.githooks/* text eol=lf

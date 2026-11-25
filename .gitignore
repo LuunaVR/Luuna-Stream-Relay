@@ -1,0 +1,108 @@
+# Luuna Stream Relay — ignore rules.
+# Defense in depth only: always run the privacy scan on the exact staged
+# snapshot before committing (see README "Security and privacy").
+
+# Project-local runtime, tools, caches, logs, media and data
+/.local/
+
+# Real environment / secret material (examples stay includable)
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+secrets/
+*.secret
+*.secrets
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.kdbx
+credentials*.json
+!docs/**/credentials*.json
+token*.json
+
+# Databases, WAL files and dumps
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.dump
+*.sql.gz
+*.bak
+
+# Logs, crash dumps and captures
+*.log
+logs/
+*.dmp
+*.mdmp
+*.pcap
+*.pcapng
+
+# Media (synthetic test fixtures must live under testdata/ and be reviewed)
+*.mp4
+*.mkv
+*.mov
+*.flv
+# The one committed test fixture (see testdata/README.md).
+!testdata/obs-nvenc-8s.flv
+*.m2ts
+*.m4a
+*.aac
+*.wav
+*.mp3
+*.h264
+*.h265
+*.hevc
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+!docs/assets/**
+!web/assets/**
+
+# Build output
+/bin/
+/dist/
+/build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+
+# Archives
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Editor / OS machine-specific files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+*.code-workspace
+
+# Agent/tool local settings
+.claude/settings.local.json

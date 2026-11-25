@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Publication gate on the exact staged snapshot; fails closed (see
+# scripts/privacy-scan.sh). Needs the tools from scripts/install-tools.sh.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec "$ROOT/scripts/privacy-scan.sh" --staged

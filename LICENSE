@@ -1,0 +1,131 @@
+=============================================================================
+DRAFT, PENDING FINAL OWNER APPROVAL. NOT LEGAL ADVICE.
+Until the rights holder publishes final terms, NO LICENSE IS GRANTED and all
+rights are reserved. Independent legal review is recommended before
+publication; no disclaimer is guaranteed to be enforceable everywhere.
+
+Owner decisions applied in this draft:
+  - Copyright notice uses only the public handle "LuunaVR"; no personal name,
+    business details or contact information are published.
+  - No contact channel for licence requests; the Licensor has no obligation
+    to answer any request.
+  - Conservative defaults chosen by the maintainer (change if desired):
+    organisations may run the Software for their own channels; ANY charge to
+    others for access (including cost-sharing), paid hosting, paid
+    installation/support, or resale is prohibited without written permission;
+    contributions are accepted under these terms with a relicensing grant;
+    no patent licence beyond what the grant implies.
+The native OBS plugin (obs-luuna-relay), which links GPL-licensed OBS
+libraries, will be licensed separately under GPL-2.0-or-later and is NOT
+covered by this document.
+=============================================================================
+
+Luuna Stream Relay Community License (DRAFT 0.2)
+
+Copyright (c) 2026 LuunaVR
+
+1. Definitions
+
+  "Software" means Luuna Stream Relay as made available by the Licensor,
+  including source code, documentation and any compiled form, excluding
+  third-party components that are subject to their own licences.
+
+  "Licensor" means the copyright holder named above.
+
+  "You" means any individual or legal entity exercising rights under this
+  License.
+
+  "Modification" means any change to, or work based on, the Software.
+
+  "Commercializing the Software" means any of the following, whether done by
+  You or on Your behalf:
+    (a) selling or licensing copies of the Software or of Modifications;
+    (b) charging anyone any fee or other consideration for access to or use
+        of the Software or of Modifications, including subscriptions,
+        per-stream fees and cost-sharing arrangements;
+    (c) operating the Software or Modifications as a hosted or managed
+        service for others in exchange for any consideration;
+    (d) charging for installation, configuration, hosting, support or
+        maintenance of the Software or Modifications for others; or
+    (e) bundling the Software or Modifications into any product, service or
+        offering that is sold or otherwise provided for consideration.
+
+2. Grant
+
+  Subject to the conditions of this License, the Licensor grants You a
+  worldwide, royalty-free, non-exclusive, non-transferable licence to use,
+  copy, modify and distribute the Software and Modifications, free of charge.
+
+3. Permitted use, including monetized streaming
+
+  You may run the Software, or a Modification, to relay live streams of
+  channels that You own or operate, including streams that earn money (for
+  example advertisements, subscriptions, donations and sponsorships of the
+  channel). Paying ordinary third-party costs to run it for Yourself, such as
+  hosting fees, is permitted.
+
+4. Prohibited without prior written permission
+
+  You may not Commercialize the Software unless the Licensor has given You
+  permission in writing. The Licensor is under no obligation to consider,
+  answer or grant any request.
+
+5. Conditions for distribution
+
+  If You distribute the Software or any Modification, in any form:
+  (a) You must include a copy of this License and keep all copyright,
+      attribution and licence notices intact;
+  (b) You must make the complete corresponding source code of what You
+      distribute available to recipients, free of charge, under this License;
+  (c) You must state prominently that You changed the Software, and how;
+  (d) recipients receive the Software and Modifications under this License
+      only, and You may not impose additional restrictions or grant anyone
+      rights to Commercialize the Software;
+  (e) You may credit Your own changes, but You must not present the Software
+      as Your own original work or imply endorsement by the Licensor.
+
+6. Contributions
+
+  If You submit a contribution for inclusion in the Software, You license it
+  under this License and additionally grant the Licensor a perpetual,
+  worldwide, royalty-free right to use, modify, sublicense and relicense it
+  under any terms. You confirm You have the right to make the contribution.
+
+7. Third-party components
+
+  Third-party components included with or used by the Software remain under
+  their own licences (see THIRD_PARTY_NOTICES.md). This License does not
+  restrict rights granted by those licences and claims no control over
+  independently developed code.
+
+8. Termination and cure
+
+  If You breach this License, Your rights under it end automatically.
+  However, if You cure the breach within 30 days after it first comes to
+  Your attention, Your rights are reinstated, unless You have previously
+  breached this License.
+
+9. No warranty
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AVAILABILITY OR
+  UNINTERRUPTED OPERATION. YOU USE IT AT YOUR OWN RISK.
+
+10. Limitation of liability
+
+  TO THE EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE LICENSOR
+  OR CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+  INCLUDING DIRECT, INDIRECT, INCIDENTAL, SPECIAL OR CONSEQUENTIAL DAMAGES,
+  LOSS OF DATA, LOSS OF REVENUE, STREAM INTERRUPTION, ACCOUNT ACTIONS BY
+  THIRD-PARTY PLATFORMS, OR ANY OTHER HARM, ARISING FROM OR IN CONNECTION
+  WITH THE SOFTWARE OR ITS USE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+  DAMAGES.
+
+11. No support
+
+  The Licensor has no obligation to provide support, updates, security
+  fixes, maintenance or responses of any kind.
+
+This License is not an open source licence as defined by the Open Source
+Initiative, and is not equivalent to any SPDX-listed licence.

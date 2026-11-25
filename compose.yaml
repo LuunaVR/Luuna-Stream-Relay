@@ -1,0 +1,33 @@
+# Local development stack. Project-scoped name; nothing is published beyond
+# loopback on the host. Secrets are mounted read-only from a directory you
+# create OUTSIDE the repository (see README "Local Docker run").
+name: luuna-stream-relay
+
+services:
+  relay:
+    build: .
+    image: luuna-relay:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:1935:1935"   # RTMP ingest (OBS)
+      - "127.0.0.1:8080:8080"   # control API
+    volumes:
+      - ./examples/compose:/etc/luuna-relay:ro
+      - ${LSR_SECRETS_DIR:?set LSR_SECRETS_DIR to a directory outside the repo}:/run/secrets/luuna-relay:ro
+    depends_on: [fakesink]
+    restart: "no"
+
+  # Fake Twitch ingest for local tests. The relay's development lock only
+  # allows local sinks unless explicitly unlocked.
+  fakesink:
+    build:
+      context: .
+      dockerfile: examples/compose/Dockerfile.devtools
+    image: luuna-relay-devtools:dev
+    command: ["sink", "-listen", "0.0.0.0:19350"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"

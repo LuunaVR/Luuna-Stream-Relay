@@ -1,0 +1,43 @@
+{
+  "ingest": {
+    "listen": "127.0.0.1:1935",
+    "public_url": "rtmp://relay.example.net:1935/app"
+  },
+  "control": {
+    "listen": "127.0.0.1:8080",
+    "admin_token_file": "secrets/admin.token"
+  },
+  "publishing": {
+    "allow_private_test": false,
+    "public_unlock": false
+  },
+  "data_dir": "data",
+  "twitch": {
+    "client_id": "REPLACE_WITH_THE_CLIENT_ID_FROM_THE_TWITCH_DEVELOPER_CONSOLE",
+    "client_secret_file": "secrets/twitch-client-secret",
+    "redirect_url": "https://relay.example.net/auth/twitch/callback",
+    "encryption_key_file": "../outside-data/account-encryption.key",
+    "session_hours": 72,
+    "admin_user_ids": []
+  },
+  "channels": [
+    {
+      "id": "main",
+      "twitch_user_id": "REPLACE_WITH_THE_NUMERIC_TWITCH_USER_ID",
+      "ingest_key_sha256": "REPLACE_WITH_OUTPUT_OF_lsr-dev_keygen_0000000000000000000000000",
+      "fallback_clip": "fallback.flv",
+      "output": {
+        "server_url": "rtmp://127.0.0.1:19350/app",
+        "stream_key_source": "twitch",
+        "mode": "local",
+        "enhanced_broadcasting": false
+      },
+      "delay_ms": 2000,
+      "stall_timeout_ms": 1500,
+      "return_stable_ms": 3000
+    }
+  ],
+  "ui": {
+    "repository_url": "https://github.com/LuunaVR/Luuna-Stream-Relay"
+  }
+}

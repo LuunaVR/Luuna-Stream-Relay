@@ -1,0 +1,4071 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Luuna Stream Relay control API",
+    "version": "1.0.0",
+    "description": "Conventions: JSON; versioned under /api/v1; plural resources; camelCase fields; lists as {\"items\": [...]}; errors as RFC 9457 `application/problem+json` with a stable `code`; every response carries `X-Request-Id`; nothing is cached; no CORS (same-origin pages only).\n\nCredentials (Bearer): the operator token (all scopes including `admin`, all channels; meant for scripts and break-glass use, not shown in the sign-in page when Twitch sign-in exists); a Twitch sign-in session (`read`, `control`, `manage` for own channels; plus `admin` for accounts listed as admins); a dock token (`read` + `control`, one channel).\n\nThe browser pages `/` (dashboard), `/dock` (OBS dock) and `/assets/*` are not part of this API."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health"
+    },
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "System"
+    },
+    {
+      "name": "Channels"
+    },
+    {
+      "name": "Output"
+    },
+    {
+      "name": "Fallback"
+    },
+    {
+      "name": "Settings"
+    },
+    {
+      "name": "Relay key"
+    },
+    {
+      "name": "Dock link"
+    },
+    {
+      "name": "Admin"
+    },
+    {
+      "name": "Protocol"
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Liveness",
+        "tags": [
+          "Health"
+        ],
+        "responses": {
+          "200": {
+            "description": "Process is up (text/plain `ok`)."
+          }
+        },
+        "security": []
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "Readiness: every channel answers",
+        "tags": [
+          "Health"
+        ],
+        "responses": {
+          "200": {
+            "description": "Ready.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A channel is not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "summary": "Which sign-in methods the page should offer",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Providers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "twitch": {
+                      "type": "boolean"
+                    },
+                    "tokenLogin": {
+                      "type": "boolean",
+                      "description": "True only when there is no Twitch sign-in; the admin token is otherwise for scripts and break-glass use."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/about": {
+      "get": {
+        "summary": "Name, version and project link",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "About.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "repositoryUrl": {
+                      "type": "string"
+                    },
+                    "goVersion": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/users/{userId}/avatar": {
+      "get": {
+        "summary": "A user's Twitch profile picture (fetched and cached by the relay)",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No picture, or not yours to see (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "A user sees their own picture; admins see everyone's.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/admin/metrics": {
+      "get": {
+        "summary": "Usage of the relay over a period",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d",
+                "all"
+              ],
+              "default": "7d"
+            },
+            "description": "The period."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Metrics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Metrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown range (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/sessions": {
+      "get": {
+        "summary": "Recent finished stream sessions",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "How many."
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this channel."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Sessions, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionRecord"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/logs": {
+      "get": {
+        "summary": "Recent log lines",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "default": "info"
+            },
+            "description": "The lowest level."
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only lines about this channel."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Text to look for (any case) in the message or its details."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200
+            },
+            "description": "How many."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Log lines, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LogEntry"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown level (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/channels": {
+      "get": {
+        "summary": "Every channel with its live state",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Channels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminChannel"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "summary": "Every known Twitch account (no credentials)",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Users.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminUser"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/users/{userId}/sessions": {
+      "delete": {
+        "summary": "Sign a user out everywhere",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "All browser sessions ended; the Twitch connection and dock links stay."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/users/{userId}/twitch": {
+      "delete": {
+        "summary": "Remove a user's Twitch connection",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Connection, sessions and dock links removed."
+          },
+          "404": {
+            "description": "Nothing to remove (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/auth/twitch/login": {
+      "get": {
+        "summary": "Start Twitch sign-in (browser redirect)",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Twitch; sets a short-lived HttpOnly SameSite=Lax state cookie."
+          },
+          "429": {
+            "description": "Too many attempts (code `rate_limited`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Not a JSON endpoint: the browser is sent to Twitch. Only exists when Twitch sign-in is configured.",
+        "security": []
+      }
+    },
+    "/auth/twitch/callback": {
+      "get": {
+        "summary": "Twitch sign-in callback (browser redirect)",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to `/#login=<one-time code>` or `/#login_error=<reason>`; never a token."
+          },
+          "429": {
+            "description": "Too many attempts (code `rate_limited`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Only exists when Twitch sign-in is configured.",
+        "security": []
+      }
+    },
+    "/api/v1/sessions": {
+      "post": {
+        "summary": "Trade the one-time login code for a session",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Session created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The code is not valid or was already used (code `unauthorized`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts (code `rate_limited`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/sessions/current": {
+      "delete": {
+        "summary": "Sign out this session",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Signed out. Admin and dock credentials are not sessions: nothing to end."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "summary": "Who am I, and what may I do",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Identity and scopes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/me/twitch/connect": {
+      "post": {
+        "summary": "Start connecting Twitch",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Where to send the browser.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "description": "The Twitch address to send the browser to. It asks for permission to read the stream key; signing in never does."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Try again in a minute (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Twitch sign-ins only; others get 403. Sets the cookie that ties the flow to this browser. Twitch then sends the browser back to the relay, which ends at `/#connected=1` (or `/#connect_error=<reason>`). Signing in only proves who the person is and never gives the relay access to the stream key.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/me/twitch": {
+      "delete": {
+        "summary": "Disconnect Twitch",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The saved Twitch connection is deleted and revoked at Twitch. The user stays signed in, their dock link and relay key stay, and a stream that is already running goes on."
+          },
+          "500": {
+            "description": "Could not disconnect (code `internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Twitch sign-ins only; others get 403.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/me/twitch/check": {
+      "post": {
+        "summary": "Check the Twitch connection",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The stream key can be read (it is discarded, never returned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reconnect needed (code `twitch_reconnect`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Twitch not reachable (code `upstream_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Starts nothing.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/system": {
+      "get": {
+        "summary": "Relay process statistics (admin only)",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Measured values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemStats"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "summary": "List the channels this credential can reach",
+        "tags": [
+          "Channels"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Channels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelList"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/channels/{id}": {
+      "get": {
+        "summary": "One channel",
+        "tags": [
+          "Channels"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelInfo"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/channels/{id}/status": {
+      "get": {
+        "summary": "Measured channel status",
+        "tags": [
+          "Channels"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/api/v1/channels/{id}/history": {
+      "get": {
+        "summary": "Bitrate history",
+        "tags": [
+          "Channels"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "description": "The relay keeps a per-second bitrate for the last six hours; this averages it into at most 720 equal steps.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "seconds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 21600,
+              "default": 120
+            },
+            "description": "How far back."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad `seconds` (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "History.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/output": {
+      "post": {
+        "summary": "Start the outgoing stream",
+        "tags": [
+          "Output"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused by the development lock (code `publish_denied`) or scope (`forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Starting. Poll the status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "starting"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: `mode_mismatch`, `mode_active`, `no_input`, `no_fallback`, `twitch_reconnect`, `unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Idempotent. `confirmMode` must equal the channel's configured mode.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "confirmMode"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "confirmMode": {
+                    "$ref": "#/components/schemas/Mode"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control"
+      },
+      "delete": {
+        "summary": "Stop the outgoing stream",
+        "tags": [
+          "Output"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Stopped (also when nothing was running)."
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Idempotent.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control"
+      }
+    },
+    "/api/v1/channels/{id}/output/add-time": {
+      "post": {
+        "summary": "Add time to the outage countdown",
+        "tags": [
+          "Output"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Countdown restarted; the response shows it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Code `not_in_outage` (the stream is not on the fallback).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Starts the outage countdown again from the full limit; can be used any number of times. Does nothing else: it never starts or stops a stream.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control"
+      }
+    },
+    "/api/v1/channels/{id}/settings": {
+      "get": {
+        "summary": "The channel's settings",
+        "tags": [
+          "Settings"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      },
+      "put": {
+        "summary": "Change the channel's settings",
+        "tags": [
+          "Settings"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Saved; the response is the new settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Code `stream_running`: Test Broadcast cannot be changed while a stream is running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Could not save (code `internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Replaces all settings. Dock links cannot change settings (scope `manage`).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/channels/{id}/fallback/manual": {
+      "put": {
+        "summary": "Switch the fallback video on or off manually",
+        "tags": [
+          "Output"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "active": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "active"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "active": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control"
+      }
+    },
+    "/api/v1/channels/{id}/fallback/black": {
+      "post": {
+        "summary": "Prepare a black screen as the fallback",
+        "tags": [
+          "Fallback"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Preparing; poll the status (`generation`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "working"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: `generation_busy`, `generation_unavailable` (OBS has not connected yet, so the encoder settings are unknown).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Code `generation_unavailable` (no data_dir, or FFmpeg with x265 is missing).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "The relay learns your encoder settings from OBS and makes a clip that carries them exactly. Needs FFmpeg with x265 on the relay host. A black screen is also prepared automatically when there is no fallback at all.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/channels/{id}/fallback/image": {
+      "post": {
+        "summary": "Prepare a picture as the fallback",
+        "tags": [
+          "Fallback"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage",
+        "description": "The request body is the picture itself (PNG or JPEG, up to 20 MiB and 8192 pixels per side). It is fitted into the stream size with black bars.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a usable picture (code `unsupported_image`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 20 MiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not image/png or image/jpeg (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: `generation_busy`, `generation_unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Code `generation_unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Preparing; poll the status (`generation`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "working"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/fallback/recording": {
+      "post": {
+        "summary": "Record the fallback clip from OBS",
+        "tags": [
+          "Fallback"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Armed: starts at the next keyframe.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "armed"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: `recording_busy`, `recording_no_input`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Code `recording_disabled` (no data_dir configured).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "seconds"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "minimum": 15,
+                    "maximum": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      },
+      "delete": {
+        "summary": "Cancel a recording",
+        "tags": [
+          "Fallback"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Cancelled (also when idle). The previous clip is kept."
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/channels/{id}/relay-key": {
+      "get": {
+        "summary": "Show the relay key",
+        "tags": [
+          "Relay key"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayKey"
+                }
+              }
+            }
+          }
+        },
+        "description": "The same key every time. The key exists by default: it is made the first time it is asked for. A dock link cannot read it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      },
+      "post": {
+        "summary": "Reset the relay key",
+        "tags": [
+          "Relay key"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Made. The old key stopped working.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelayKey"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Could not save (code `internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "OBS needs the new key the next time it connects; a running connection is not cut.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v1/channels/{id}/dock": {
+      "get": {
+        "summary": "Show the OBS dock link",
+        "tags": [
+          "Dock link"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The link (token is null if there is none).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DockLink"
+                }
+              }
+            }
+          }
+        },
+        "description": "The same link every time. The link exists by default: it is made the first time it is asked for. A dock link can read status, start, stop and add time for this one channel. Nothing else.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      },
+      "post": {
+        "summary": "Make or reset the OBS dock link",
+        "tags": [
+          "Dock link"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Made. Any earlier link stopped working.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DockLink"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Could not save (code `internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Use it to make the first link and to reset it (for example if it leaked): the old link stops working at once.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage"
+      }
+    },
+    "/api/v3/GetClientConfiguration": {
+      "post": {
+        "summary": "Twitch Enhanced Broadcasting configuration proxy (protocol endpoint)",
+        "tags": [
+          "Protocol"
+        ],
+        "security": [],
+        "description": "Defined by OBS and Twitch, not by this API (OBS is pointed here with `--config-url`). Authenticated by the relay key inside the request body; the Twitch key is swapped in server-side. Present only when a channel enables Enhanced Broadcasting.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Twitch's configuration with the ingest endpoint rewritten to this relay."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Admin token, Twitch session token, or dock token (`lsd_...`)."
+      }
+    },
+    "parameters": {
+      "channelId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"
+        }
+      },
+      "tokenId": {
+        "name": "tokenId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "userId": {
+        "name": "userId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[0-9]{1,20}$"
+        }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "description": "RFC 9457 problem details. Branch on `code`, never on the text.",
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "urn:lsr:problem:no_input"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "Stable machine-readable code.",
+            "enum": [
+              "unauthorized",
+              "forbidden",
+              "not_found",
+              "method_not_allowed",
+              "invalid_request",
+              "unsupported_media_type",
+              "request_too_large",
+              "rate_limited",
+              "mode_mismatch",
+              "mode_active",
+              "no_input",
+              "no_fallback",
+              "not_in_outage",
+              "stream_running",
+              "publish_denied",
+              "twitch_reconnect",
+              "recording_busy",
+              "recording_no_input",
+              "recording_length",
+              "recording_disabled",
+              "generation_busy",
+              "generation_unavailable",
+              "unsupported_image",
+              "unavailable",
+              "upstream_error",
+              "internal_error"
+            ]
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Same value as the X-Request-Id header."
+          },
+          "configuredMode": {
+            "type": "string",
+            "description": "Only for `mode_mismatch`."
+          }
+        }
+      },
+      "Mode": {
+        "type": "string",
+        "enum": [
+          "local",
+          "private-test",
+          "public"
+        ]
+      },
+      "ChannelInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Mode"
+              }
+            ],
+            "description": "The mode in force: the most the relay allows, lowered to a private test while the streamer has Test Broadcast on."
+          },
+          "modeChoice": {
+            "type": "boolean",
+            "description": "The streamer can choose between a test broadcast and going live (the relay is set up for public broadcasts)."
+          },
+          "keySource": {
+            "type": "string",
+            "enum": [
+              "file",
+              "twitch"
+            ]
+          },
+          "twitchConnected": {
+            "type": "boolean",
+            "description": "Only when keySource is twitch."
+          },
+          "ingestUrl": {
+            "type": "string",
+            "description": "Where OBS publishes."
+          },
+          "enhancedBroadcasting": {
+            "type": "boolean",
+            "description": "OBS must be started with --config-url pointing at this relay."
+          },
+          "recordingEnabled": {
+            "type": "boolean"
+          },
+          "recordingMinSeconds": {
+            "type": "integer"
+          },
+          "recordingMaxSeconds": {
+            "type": "integer"
+          }
+        }
+      },
+      "History": {
+        "type": "object",
+        "description": "The channel's bitrate over a stretch of time, oldest first, in equal steps that end at `to`.",
+        "properties": {
+          "intervalSeconds": {
+            "type": "integer",
+            "description": "The length of each step."
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "inBps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "From OBS, bits per second."
+          },
+          "outBps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "To the destination, bits per second."
+          }
+        }
+      },
+      "ChannelList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelInfo"
+            }
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "properties": {
+          "track": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "ageMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Recording": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "waiting",
+              "recording",
+              "saving"
+            ]
+          },
+          "wantSeconds": {
+            "type": "integer"
+          },
+          "elapsedMs": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Outage": {
+        "type": "object",
+        "description": "The countdown while the broadcast runs without its input (on the fallback). The broadcast is ended when it runs out; adding time starts it again from the full limit.",
+        "properties": {
+          "limitSeconds": {
+            "type": "integer",
+            "description": "The full countdown: the streamer's outage limit."
+          },
+          "elapsedSeconds": {
+            "type": "integer",
+            "description": "Time since the outage began or time was last added."
+          },
+          "remainingSeconds": {
+            "type": "integer"
+          }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "description": "Options a streamer changes from the dashboard; saved on the relay.",
+        "required": [
+          "outageLimitMinutes",
+          "frameLossPercent"
+        ],
+        "properties": {
+          "testBroadcast": {
+            "type": "boolean",
+            "description": "On (the default): Start sends a private Twitch bandwidth test that nobody can watch and that does not notify followers. Off: Start goes live for real, still subject to the public unlock on the relay. Can only be turned off where the relay allows going live, and not while a stream is running (409 `stream_running`). Leaving it out of a PUT means the default (on); a GET always returns the effective value."
+          },
+          "frameLossPercent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How much of the stream's frames may be missing for a few seconds before the stream switches to the fallback: 10 to 99, or 100 for outages only (only a real stall switches). It switches back when the loss has fallen to half the limit and stayed there, so loss bouncing around the limit does not flip the stream. 0 on a PUT means the default (60); a GET always returns the effective value."
+          },
+          "outageLimitMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "How long one outage may last on the fallback before the broadcast is ended (the countdown that Add Time restarts): a whole number from 5 to 30. 0 on a PUT means the default (10); a GET always returns the effective value."
+          }
+        }
+      },
+      "FallbackClip": {
+        "type": "object",
+        "properties": {
+          "loaded": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "recorded",
+              "file",
+              "black",
+              "image"
+            ]
+          }
+        }
+      },
+      "Generation": {
+        "type": "object",
+        "description": "Preparing a black screen or picture as the fallback.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "working"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "black",
+              "image"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "no_ffmpeg",
+              "needs_obs",
+              "unsupported_stream"
+            ]
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Stats": {
+        "type": "object",
+        "properties": {
+          "inBytes": {
+            "type": "integer"
+          },
+          "outBytes": {
+            "type": "integer"
+          },
+          "dropped": {
+            "type": "integer"
+          },
+          "queueFull": {
+            "type": "integer"
+          },
+          "outputFlushes": {
+            "type": "integer"
+          },
+          "audioSilentFrames": {
+            "type": "integer"
+          },
+          "malformed": {
+            "type": "integer"
+          },
+          "fallbackActivations": {
+            "type": "integer"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ChannelStatus": {
+        "type": "object",
+        "description": "Measured state of one channel. Values that cannot be measured are null, never invented.",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "connecting",
+              "live",
+              "reconnecting"
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "none",
+              "input",
+              "fallback"
+            ]
+          },
+          "liveSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fallbackSince": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "manualFallback": {
+            "type": "boolean"
+          },
+          "inputConnected": {
+            "type": "boolean"
+          },
+          "inputStalled": {
+            "type": "boolean"
+          },
+          "inputBehind": {
+            "type": "boolean"
+          },
+          "inputLossy": {
+            "type": "boolean",
+            "description": "Too many frames are missing (see Settings), so the fallback plays."
+          },
+          "inputMissingPercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The share of the stream's normal frames that did not arrive over the last few seconds; null until measurable."
+          },
+          "inputProblem": {
+            "type": "string"
+          },
+          "fallbackLoaded": {
+            "type": "boolean"
+          },
+          "fallbackProblem": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            }
+          },
+          "inputFps": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "latencyMs": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "delayBudgetMs": {
+            "type": "integer"
+          },
+          "inputBitrateBps": {
+            "type": "number"
+          },
+          "outputBitrateBps": {
+            "type": "number"
+          },
+          "bufferedBytes": {
+            "type": "integer"
+          },
+          "queuedMessages": {
+            "type": "integer"
+          },
+          "queuedBytes": {
+            "type": "integer"
+          },
+          "recording": {
+            "$ref": "#/components/schemas/Recording"
+          },
+          "generation": {
+            "$ref": "#/components/schemas/Generation"
+          },
+          "fallback": {
+            "$ref": "#/components/schemas/FallbackClip"
+          },
+          "outage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "$ref": "#/components/schemas/Stats"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          }
+        }
+      },
+      "SystemStats": {
+        "type": "object",
+        "properties": {
+          "uptimeSeconds": {
+            "type": "number"
+          },
+          "goroutines": {
+            "type": "integer"
+          },
+          "heapAllocBytes": {
+            "type": "integer"
+          },
+          "cpuSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "numCPU": {
+            "type": "integer"
+          },
+          "runtimeBytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "kind",
+          "scopes"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "twitch",
+              "dock"
+            ]
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "description": "Relay URL of the profile picture (Twitch sign-ins)."
+          },
+          "userId": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string",
+            "description": "Dock links only."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "control",
+                "manage",
+                "admin"
+              ]
+            }
+          },
+          "twitchConnected": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UsageTotals": {
+        "type": "object",
+        "description": "Sessions that ended in the period added up (with the ones running now in the metrics).",
+        "properties": {
+          "sessions": {
+            "type": "integer"
+          },
+          "liveSeconds": {
+            "type": "number",
+            "description": "Time connected to the destination."
+          },
+          "fallbackSeconds": {
+            "type": "number",
+            "description": "Time on the fallback while live."
+          },
+          "inBytes": {
+            "type": "integer"
+          },
+          "outBytes": {
+            "type": "integer"
+          },
+          "fallbackActivations": {
+            "type": "integer"
+          },
+          "longestSeconds": {
+            "type": "number"
+          }
+        }
+      },
+      "StreamerUsage": {
+        "type": "object",
+        "description": "One streamer's (channel's) use of the relay over the period.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        ],
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "streaming": {
+            "type": "boolean",
+            "description": "A session is running right now."
+          },
+          "avgInKbps": {
+            "type": "number",
+            "description": "Average bitrate from OBS while streaming."
+          },
+          "avgOutKbps": {
+            "type": "number",
+            "description": "Average bitrate to Twitch while streaming."
+          },
+          "lastEnded": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RunningSession": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "liveSeconds": {
+            "type": "number"
+          },
+          "inBytes": {
+            "type": "integer"
+          },
+          "outBytes": {
+            "type": "integer"
+          },
+          "fallbackSeconds": {
+            "type": "number"
+          },
+          "onFallback": {
+            "type": "boolean"
+          },
+          "inBitrateBps": {
+            "type": "number"
+          },
+          "outBitrateBps": {
+            "type": "number"
+          }
+        }
+      },
+      "UsageDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD (UTC)."
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "liveSeconds": {
+            "type": "number"
+          },
+          "outBytes": {
+            "type": "integer"
+          }
+        }
+      },
+      "Metrics": {
+        "type": "object",
+        "description": "How much the relay was used over a period: stream hours, data and fallback time, per streamer and per day. A session belongs to the period in which it ended; sessions running now are included.",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "24h",
+              "7d",
+              "30d",
+              "all"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "running": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunningSession"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "streamers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamerUsage"
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageDay"
+            }
+          },
+          "channels": {
+            "type": "integer"
+          },
+          "signedInUsers": {
+            "type": "integer"
+          }
+        }
+      },
+      "SessionRecord": {
+        "type": "object",
+        "description": "One finished stream session.",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "liveAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "liveSeconds": {
+            "type": "number"
+          },
+          "inBytes": {
+            "type": "integer"
+          },
+          "outBytes": {
+            "type": "integer"
+          },
+          "fallbackSeconds": {
+            "type": "number"
+          },
+          "fallbackActivations": {
+            "type": "integer"
+          }
+        }
+      },
+      "LogEntry": {
+        "type": "object",
+        "description": "One recent log line. Anything that looks like a credential was hidden when it was stored.",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "DEBUG",
+              "INFO",
+              "WARN",
+              "ERROR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "attrs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AdminChannel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/Mode"
+          },
+          "keySource": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "inputConnected": {
+            "type": "boolean"
+          },
+          "inputBitrateBps": {
+            "type": "number"
+          },
+          "outputBitrateBps": {
+            "type": "number"
+          },
+          "fallbackLoaded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminUser": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "admin": {
+            "type": "boolean"
+          },
+          "twitchConnected": {
+            "type": "boolean"
+          },
+          "linkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hasPicture": {
+            "type": "boolean"
+          },
+          "sessions": {
+            "type": "integer"
+          },
+          "dockLinks": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "required": [
+          "token",
+          "login",
+          "userId"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Bearer token. Shown once."
+          },
+          "login": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RelayKey": {
+        "type": "object",
+        "description": "The key OBS uses to connect to the relay (typed where OBS asks for the stream key). A channel has one; resetting makes a new one and the old one stops working.",
+        "properties": {
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "null when the stored copy cannot be read; reset it then."
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DockLink": {
+        "type": "object",
+        "description": "A streamer's OBS dock link. A channel has at most one; making a new one replaces the old.",
+        "properties": {
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The link's secret (open the dock at `/dock#t=<token>`). null when there is no link yet, or its stored copy cannot be read; make a new one then."
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

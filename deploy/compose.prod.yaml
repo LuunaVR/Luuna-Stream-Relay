@@ -1,0 +1,66 @@
+# Production stack for a VPS: the relay behind Caddy (automatic HTTPS for the
+# dashboard and API) with rtmps ingest for OBS. See docs/deployment.md.
+#
+# Nothing here is started by tests or CI. The deploy workflow copies this file,
+# the Caddyfile and remote-deploy.sh to the server and runs remote-deploy.sh.
+name: luuna-stream-relay
+
+services:
+  relay:
+    image: ${LSR_IMAGE:?set LSR_IMAGE in .env (the deploy script does this)}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
+    mem_limit: 1g
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - ./config:/etc/luuna-relay:ro            # relay.json and secrets/ (you create these on the server)
+      - relay-data:/var/lib/luuna-relay         # clips, learned encoder settings, saved Twitch logins, sessions
+      - caddy-data:/caddy-data:ro               # certificates Caddy issues, read for rtmps
+    ports:
+      - "1936:1936"                             # rtmps ingest for OBS
+    expose:
+      - "8080"                                  # control API and pages, reached through Caddy only
+    networks:
+      internal:
+        ipv4_address: 198.51.100.10
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LSR_DOMAIN: ${LSR_DOMAIN:?set LSR_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      relay:
+        condition: service_healthy
+    networks:
+      internal:
+        ipv4_address: 198.51.100.11
+
+# A fixed address for each service lets the relay recognise Caddy as its trusted
+# proxy. The subnet is a reserved documentation range on purpose: it is never
+# routed on the internet and cannot collide with the provider's private networks.
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 198.51.100.0/24
+
+volumes:
+  relay-data:
+  caddy-data:
+  caddy-config:
