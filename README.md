@@ -293,9 +293,12 @@ long (the last picture is held to fill the last one). The uploaded video's sound
 is kept: it is converted to AAC-LC at the stream's sample rate and channel count
 (so the player decodes it with the stream's own audio settings), cut or padded
 with silence to the length of the picture loop, and faded over 30 ms at both ends
-so the loop does not click where it starts over. A video with no sound track, or a
-stream whose audio is not AAC-LC mono or stereo, gets silence like the other
-prepared clips; the black screen and a picture are always silent.
+so the loop does not click where it starts over. Any AAC-LC audio from mono up to
+5.1 at a usual sample rate (what OBS sends to Twitch) is made from the video's
+sound. A video with no sound track gets silence like the other prepared clips; for
+a stream whose audio cannot be made (HE-AAC for example) a video with sound is
+refused at once with a clear message. The black screen and a picture are always
+silent.
 
 ## Twitch sign-in (optional)
 

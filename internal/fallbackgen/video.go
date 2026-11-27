@@ -662,6 +662,15 @@ func GenerateVideo(ctx context.Context, ref *Reference, data []byte, opt Options
 		if perr = checkVideoInfo(info); perr != nil {
 			return perr
 		}
+		// The sound is converted to the stream's own audio format. Refuse a video whose sound
+		// cannot be made in that format now, not after minutes of encoding.
+		if info.HasAudio {
+			for _, a := range ref.Audio {
+				if !audioSupported(a) {
+					return videoRejected("This stream's audio (%s) cannot be made from a video's sound, so a video with sound cannot be used. Remove the sound from the video and upload it again", audioDescription(a))
+				}
+			}
+		}
 		nGOPs = max(1, int(math.Round(info.Seconds*1000/gopMs)))
 		total = nGOPs * gop
 		base := x265Base(sps, pps)
@@ -692,15 +701,19 @@ func GenerateVideo(ctx context.Context, ref *Reference, data []byte, opt Options
 		if perr != nil {
 			return tooLong(perr)
 		}
-		// The sound. Not being able to use it is not a reason to refuse the video: the clip then
-		// carries silence, as the other generated clips do.
+		// The sound: converted to each audio track of the stream (a video with no sound keeps silence).
 		if info.HasAudio {
 			durationMs := int64(math.Round(float64(total) * ref.FrameMs))
 			audio = make([][][]byte, len(ref.Audio))
 			for i, a := range ref.Audio {
-				if fr, aerr := videoAudio(ctx, ffmpeg, file, a, durationMs, threads); aerr == nil {
-					audio[i] = fr
+				fr, aerr := videoAudio(ctx, ffmpeg, file, a, durationMs, threads)
+				if aerr != nil {
+					if errors.Is(aerr, ErrFFmpeg) && ctx.Err() != nil {
+						return tooLong(aerr)
+					}
+					return videoRejected("The sound of this video could not be converted to the stream's audio format")
 				}
+				audio[i] = fr
 			}
 		}
 		return nil

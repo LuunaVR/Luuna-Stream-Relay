@@ -26,6 +26,7 @@ LABEL org.opencontainers.image.title="Luuna Stream Relay" \
       org.opencontainers.image.source="https://github.com/LuunaVR/Luuna-Stream-Relay" \
       org.opencontainers.image.version="${VERSION}"
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
  && rm -rf /var/lib/apt/lists/* \
  && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx265 \

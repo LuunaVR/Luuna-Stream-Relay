@@ -333,17 +333,42 @@
     const img = h('img', { src: url, alt: '' });
     el.replaceChildren(img);
   };
-  // A field whose text stays blurred until it is clicked: a streamer's screen is
-  // often on stream. It hides again when it loses focus or after 15 seconds.
+  // A field whose text stays hidden until it is clicked: a streamer's screen is often on stream.
+  // While hidden the field does not hold the real text at all, only a blurred made-up one of about
+  // half the length (it stays inside the box, so the blur fades out at the sides instead of being
+  // cut), so nothing can be read or worked out from the picture, however it is sharpened. Clicking
+  // shows the real text; it hides again when the field loses focus or after 15 seconds.
+  const DECOY = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const decoy = (real) => {
+    const n = Math.max(8, Math.min(24, Math.round(String(real).length * 0.45)));
+    const r = new Uint32Array(n);
+    (globalThis.crypto || window.crypto).getRandomValues(r);
+    return Array.from(r, (x) => DECOY[x % DECOY.length]).join('');
+  };
   LSR.secret = function secret(input) {
+    if (input._secret) return input;
+    const st = (input._secret = { real: input.value, timer: 0 });
     input.classList.add('secret');
     input.setAttribute('data-tip', 'Click to show');
-    let timer;
-    const hide = () => { input.classList.remove('reveal'); clearTimeout(timer); };
-    input.addEventListener('click', () => { input.classList.add('reveal'); clearTimeout(timer); timer = setTimeout(hide, 15000); });
+    const hide = () => { input.classList.remove('reveal'); clearTimeout(st.timer); input.value = decoy(st.real); };
+    input.addEventListener('click', () => {
+      input.value = st.real;
+      input.classList.add('reveal');
+      clearTimeout(st.timer);
+      st.timer = setTimeout(hide, 15000);
+    });
     input.addEventListener('blur', hide);
+    input.value = decoy(st.real);
     return input;
   };
+  // Gives a hidden field its real text (shown at once when it is revealed).
+  LSR.setSecret = function setSecret(input, value) {
+    LSR.secret(input);
+    input._secret.real = value;
+    input.value = input.classList.contains('reveal') ? value : decoy(value);
+  };
+  // The real text of a field, hidden or not (what Copy copies).
+  LSR.secretValue = (input) => (input._secret ? input._secret.real : input.value);
 
   // What the Start confirmation says, for the dashboard and the dock. A Test Broadcast
   // is called that, so nobody thinks they are live.
@@ -361,6 +386,6 @@
   };
 
   LSR.copyText = async function copyText(input, label) {
-    try { await navigator.clipboard.writeText(input.value); LSR.toast((label || 'Text') + ' copied'); } catch { input.select(); LSR.toast('Press Ctrl+C to copy'); }
+    try { await navigator.clipboard.writeText(LSR.secretValue(input)); LSR.toast((label || 'Text') + ' copied'); } catch { input.select(); LSR.toast('Press Ctrl+C to copy'); }
   };
 })();

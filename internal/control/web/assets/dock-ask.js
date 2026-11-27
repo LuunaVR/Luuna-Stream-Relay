@@ -16,9 +16,8 @@
     if (asked !== entry.id) {
       asked = entry.id;
       const addr = $('dAskAddr');
-      addr.value = entry.address;
-      LSR.secret(addr); // blurred until clicked
       addr.classList.remove('reveal');
+      LSR.setSecret(addr, entry.address); // blurred until clicked
     }
     $('dAskWhen').textContent = 'Asked ' + LSR.fmtAgo(entry.lastSeen);
     $('dAsk').hidden = false;

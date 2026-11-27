@@ -3,10 +3,15 @@ package fallbackgen
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/media"
 )
@@ -124,5 +129,80 @@ func TestAnAudioConfigurationIsRead(t *testing.T) {
 	}
 	if _, _, _, ok := aacConfig([]byte{0x11}); ok {
 		t.Fatal("a short configuration was accepted")
+	}
+}
+
+func TestWhichAudioFormatsCanBeMade(t *testing.T) {
+	asc := func(obj, freqIdx, ch int) []byte {
+		v := obj<<11 | freqIdx<<7 | ch<<3
+		return []byte{byte(v >> 8), byte(v)}
+	}
+	for name, c := range map[string]struct {
+		a    AudioTrack
+		want bool
+	}{
+		"AAC-LC 48 kHz stereo":  {AudioTrack{Config: asc(2, 3, 2), SampleRate: 48000}, true},
+		"AAC-LC 44.1 kHz mono":  {AudioTrack{Config: asc(2, 4, 1), SampleRate: 44100}, true},
+		"AAC-LC 48 kHz 5.1":     {AudioTrack{Config: asc(2, 3, 6), SampleRate: 48000}, true},
+		"HE-AAC":                {AudioTrack{Config: asc(5, 3, 2), SampleRate: 48000}, false},
+		"AAC-LC 7.1":            {AudioTrack{Config: asc(2, 3, 7), SampleRate: 48000}, false},
+		"a short configuration": {AudioTrack{Config: []byte{0x11}, SampleRate: 48000}, false},
+	} {
+		if got := audioSupported(c.a); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// A video with sound is refused at once, with a clear message, when the stream's audio is a format
+// that cannot be made, instead of being played silent after minutes of encoding.
+func TestAVideoWithSoundIsRefusedWhenTheStreamsAudioCannotBeMade(t *testing.T) {
+	needFFmpeg(t)
+	ref := realRef(t)
+	bad := *ref
+	bad.Audio = append([]AudioTrack(nil), ref.Audio...)
+	bad.Audio[0].Config = []byte{0x2b, 0x90} // HE-AAC, 48 kHz, stereo
+	src := makeVideo(t, "320x180", 30, 2, "libx264", "mp4")
+	start := time.Now()
+	_, err := GenerateVideo(context.Background(), &bad, src, Options{PadKbps: 9000})
+	if err == nil || !errors.Is(err, ErrVideo) || !strings.Contains(err.Error(), "HE-AAC") {
+		t.Fatalf("got %v", err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatalf("it was refused only after %s", time.Since(start))
+	}
+}
+
+// A stereo sound is converted to a stream with 5.1 audio.
+func TestAVideosSoundIsConvertedToFiveOneAudio(t *testing.T) {
+	needFFmpeg(t)
+	ref := realRef(t)
+	a := ref.Audio[0]
+	a.Config = []byte{0x11, 0xb0} // AAC-LC, 48 kHz, 6 channels
+	src := makeVideo(t, "320x180", 30, 3, "libx264", "mp4")
+	file := filepath.Join(t.TempDir(), "v.mp4")
+	if err := os.WriteFile(file, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ff, err := ffmpegPath("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, err := videoAudio(context.Background(), ff, file, a, 2000, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int(2000/a.FrameMs + 0.999); len(frames) != want {
+		t.Fatalf("%d frames, want %d", len(frames), want)
+	}
+	var b []byte
+	for _, f := range frames {
+		b = append(b, adtsFrame(a.Config, f)...)
+	}
+	cmd := exec.Command("ffmpeg", "-nostdin", "-hide_banner", "-f", "aac", "-i", "pipe:0", "-f", "null", "-")
+	cmd.Stdin = bytes.NewReader(b)
+	out, _ := cmd.CombinedOutput()
+	if !strings.Contains(string(out), "5.1") {
+		t.Fatalf("the converted sound is not 5.1: %s", out)
 	}
 }

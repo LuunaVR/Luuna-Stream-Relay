@@ -60,8 +60,9 @@ body { font-size: 12px; line-height: 1.4; }
 .btn.dockbtn { min-height: 32px; padding: 4px 14px; font-size: 12px; font-weight: 650; border-radius: 10px; }
 .actions { display: flex; align-items: center; gap: 10px; }
 .actions .btn { flex: 1 1 auto; }
-.foot-link { font-size: 11px; color: var(--muted); white-space: nowrap; text-decoration: none; }
-.foot-link:hover { color: var(--text); }
+/* Dashboard: a small outlined button next to the main one, not as tall or as wide */
+.actions .btn.dashlink { flex: none; min-height: 32px; padding: 4px 10px; font-size: 11px; font-weight: 600; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.actions .btn.dashlink:hover { color: var(--text); }
 
 /* A connection from a new address is waiting: fills the dock until it is answered */
 .ask { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 12px; background: rgba(8, 8, 11, 0.92); }

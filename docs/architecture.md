@@ -279,9 +279,11 @@ loop and out of the relay package.
     the clip with the live stream's settings), `atrim` + `apad` to the exact length of
     the picture loop, a 30 ms fade in and out at the ends (no click at the loop), and
     the encoder's one priming frame dropped to keep lip sync. The ADTS headers are
-    checked against the stream's configuration. A file with no sound, a stream whose
-    audio is not AAC-LC mono or stereo, or an audio step that fails leaves silence
-    (the video is never refused for its sound); `Info.VideoSound` says which.
+    checked against the stream's configuration. Any AAC-LC configuration from mono up to
+    5.1 is made (`audioSupported`, the layout set with `aformat`); a file with no sound
+    keeps silence; a video with sound is refused before the encode starts (not after
+    minutes of work) when the stream's audio cannot be made (HE-AAC, 7.1, an odd sample
+    rate), and when the sound cannot be converted; `Info.VideoSound` says which.
   - *Resources.* One video is prepared at a time on the whole host (another one
     is turned away with a message), with two encoder threads and a bound of five
     minutes in total (the relay's outer bound is six, so the generator's own

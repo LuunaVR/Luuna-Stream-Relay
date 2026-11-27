@@ -192,8 +192,8 @@ dialog.termsdialog .terms { max-height: min(60vh, 520px); }
 .copyrow.three { grid-template-columns: 1fr auto auto; }
 .copyrow input { min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 /* Links and addresses: only the text is blurred until clicked (see LSR.secret). */
-.secret { color: transparent; text-shadow: 0 0 7px rgba(236, 236, 241, 0.9); caret-color: transparent; cursor: pointer; user-select: none; transition: color 0.15s, text-shadow 0.15s; }
-.secret.reveal { color: var(--text); text-shadow: none; user-select: text; }
+.secret { color: transparent; text-shadow: 0 0 6px rgba(236, 236, 241, 0.95), 0 0 14px rgba(236, 236, 241, 0.7), 0 0 26px rgba(236, 236, 241, 0.4); text-align: center; caret-color: transparent; cursor: pointer; user-select: none; }
+.secret.reveal { color: var(--text); text-shadow: none; text-align: left; user-select: text; }
 
 /* Short numbered steps */
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }
