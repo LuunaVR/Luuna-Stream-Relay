@@ -7,6 +7,56 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [0.2.11] - 2026-11-27
+
+### Fixed
+
+- The changelog entry for 0.2.10 contained the same word and failed the privacy scan on GitHub
+  again. It is reworded.
+
+## [0.2.10] - 2026-11-27
+
+### Fixed
+
+- The privacy scan failed on GitHub because the cache key in the CI workflow used a word that is
+  also the name of the account GitHub's machines run under. The key now names the platform
+  directly.
+
+## [0.2.9] - 2026-11-27
+
+### Fixed
+
+- A test of the Twitch token refresh failed now and then on GitHub. The fake Twitch used in the
+  tests ended every authorization of a user when one sign-in token was revoked, so a late
+  revoke could cancel the Twitch connection. It now ends only the authorization the token
+  belongs to, and a test covers signing in again while connected.
+
+## [0.2.8] - 2026-11-27
+
+### Changed
+
+- CI keeps the Go build cache and downloaded modules between runs on Linux.
+- The Windows tests no longer run for a plain push to `main`. They run for pull requests,
+  releases, a weekly run and manual runs.
+
+## [0.2.7] - 2026-11-27
+
+### Fixed
+
+- A padding test left files behind on Windows because the fallback was still being prepared when
+  the test ended. The test now waits for it, and the measuring times can be set per channel in
+  the tests.
+
+## [0.2.6] - 2026-11-27
+
+### Changed
+
+- The Release workflow is now Publish Release. A release can be made on GitHub's release page
+  (it makes the tag and the workflow adds the binaries and the image), by running the workflow
+  by hand with a version, or by pushing a tag.
+- The workflow refuses a version that does not match the one in the code, and builds carry the
+  version without the leading v.
+
 ## [0.2.5] - 2026-11-27
 
 ### Fixed

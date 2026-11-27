@@ -92,12 +92,21 @@ type Config struct {
 	ReconnectMax   int
 	Tick           time.Duration
 	Policy         publish.Policy
+	// PadMeasureDelay and PadMeasureWindow set when the padding of generated clips is measured
+	// (see measurePad); zero means 3 s after the input starts and a 10 s average.
+	PadMeasureDelay, PadMeasureWindow time.Duration
 	// Log, when set, gets a line about the state of the buffer at the moments that matter
 	// (see diag).
 	Log *slog.Logger
 }
 
 func (c Config) withDefaults() Config {
+	if c.PadMeasureDelay == 0 {
+		c.PadMeasureDelay = defaultPadMeasureDelay
+	}
+	if c.PadMeasureWindow == 0 {
+		c.PadMeasureWindow = defaultPadMeasureWindow
+	}
 	if c.Delay == 0 {
 		c.Delay = 2 * time.Second
 	}

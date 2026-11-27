@@ -807,3 +807,25 @@ func TestAccountListHasNoCredentialsAndCountsSessions(t *testing.T) {
 		t.Fatalf("list has %d entries", n)
 	}
 }
+
+// Signing in again while Twitch is connected revokes the new sign-in's own token. That must not
+// end the connection made earlier: it is a separate authorization.
+func TestASecondSignInDoesNotEndTheConnection(t *testing.T) {
+	r := newRig(t)
+	r.signInAndConnect()
+	r.signIn()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, _, revokes := r.fake.Counts(); revokes >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sign-in tokens were never revoked")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.fake.ExpireAccessTokens()
+	if _, err := r.svc.StreamKey(context.Background(), userA); err != nil {
+		t.Fatalf("the connection ended with the second sign-in: %v", err)
+	}
+}

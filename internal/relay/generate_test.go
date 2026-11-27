@@ -417,7 +417,8 @@ func TestPaddingFollowsTheMeasuredBitrateUnlessConfigured(t *testing.T) {
 		f.t = t
 		f.opts = testOptions(1, 1)
 		f.learnAt = 20
-		h := newHarness(t, Config{ClipDir: dir, MinClipSeconds: 1, Generator: f, AutoBlackDelay: time.Hour, PadKbps: c.cfg})
+		h := newHarness(t, Config{ClipDir: dir, MinClipSeconds: 1, Generator: f, AutoBlackDelay: time.Hour, PadKbps: c.cfg,
+			PadMeasureDelay: 150 * time.Millisecond, PadMeasureWindow: 700 * time.Millisecond})
 		startFeeder(t, h.ch, testOptions(1, 1), h.log)
 		// Prepare once the input bitrate has been measured, as in real use.
 		waitGen(h, c.name+": a measured bitrate", func(s Status) bool { return s.Generation.Available && s.InputBitrate > 0 })

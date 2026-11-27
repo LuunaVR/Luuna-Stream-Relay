@@ -48,6 +48,7 @@ type Options struct {
 }
 
 type grant struct {
+	id     string // one authorization: the tokens made from it share it
 	userID string
 	scopes []string
 }
@@ -186,7 +187,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	var code string
 	if !deny {
 		code = randToken()
-		s.codes[code] = grant{userID: userID, scopes: strings.Fields(q.Get("scope"))}
+		s.codes[code] = grant{id: randToken(), userID: userID, scopes: strings.Fields(q.Get("scope"))}
 	}
 	s.mu.Unlock()
 	if deny {
@@ -281,9 +282,10 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Invalid token")
 		return
 	}
-	// Revoking an access token also ends the grant: its refresh tokens die.
+	// Revoking an access token also ends the grant it came from: that grant's refresh tokens die
+	// (another authorization of the same user, such as a later Connect Twitch, is not touched).
 	for k, rg := range s.refresh {
-		if rg.userID == g.userID {
+		if rg.id == g.id {
 			delete(s.refresh, k)
 		}
 	}

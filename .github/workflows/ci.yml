@@ -1,11 +1,15 @@
 name: CI
 
 # Tests, static checks, the publication gate and a container smoke test. Runs on
-# every push to main and every pull request; read-only permissions.
+# every push to main and every pull request; read-only permissions. The Windows
+# tests cost twice the minutes, so they run for pull requests, releases, weekly
+# and by hand, not for every push.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "41 5 * * 1"
   workflow_dispatch:
   workflow_call: # the release workflow runs the same checks first
 
@@ -33,6 +37,17 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: false
+      - name: Cache Go builds
+        # The build cache and the downloaded modules (staticcheck is built from source each run).
+        # A new entry is saved for every commit, and the latest one is restored.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-linux-${{ hashFiles('go.mod') }}-${{ github.sha }}
+          restore-keys: |
+            go-linux-${{ hashFiles('go.mod') }}-
       - name: Install FFmpeg
         run: |
           sudo apt-get update
@@ -53,6 +68,8 @@ jobs:
 
   test-windows:
     name: Test Windows
+    # Not for a plain push to main (Windows minutes count double); a release tag still runs it.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: windows-2025
     timeout-minutes: 30
     steps:

@@ -9,10 +9,15 @@ import (
 	"time"
 )
 
-func init() {
-	// The tests stream for seconds, not minutes.
-	padMeasureDelay = 150 * time.Millisecond
-	padMeasureWindow = 700 * time.Millisecond
+// fastPadHarness is a generator harness that measures the padding within a second, since the
+// tests stream for seconds and not minutes.
+func fastPadHarness(t *testing.T, f *fakeGen) (*harness, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "clips")
+	f.t, f.opts, f.learnAt = t, testOptions(1, 1), 20
+	h := newHarness(t, Config{ClipDir: dir, MinClipSeconds: 1, Generator: f, AutoBlackDelay: time.Millisecond,
+		PadMeasureDelay: 150 * time.Millisecond, PadMeasureWindow: 700 * time.Millisecond})
+	return h, dir
 }
 
 func TestPaddingsWithinTheToleranceShareAPreparedClip(t *testing.T) {
@@ -35,7 +40,7 @@ func TestPaddingsWithinTheToleranceShareAPreparedClip(t *testing.T) {
 func TestThePaddingIsTheAverageMeasuredAfterTheInputHasStarted(t *testing.T) {
 	t.Parallel()
 	f := &fakeGen{}
-	h, dir := genHarness(t, f)
+	h, dir := fastPadHarness(t, f)
 	startFeeder(t, h.ch, testOptions(1, 1), h.log)
 	var kbps int
 	deadline := time.Now().Add(10 * time.Second)
@@ -58,6 +63,9 @@ func TestThePaddingIsTheAverageMeasuredAfterTheInputHasStarted(t *testing.T) {
 	if !strings.Contains(eventText(statusOf(t, h)), "padding for fallback clips set to") {
 		t.Fatalf("no event for the measurement: %s", eventText(statusOf(t, h)))
 	}
+	// The clip made with the stand-in padding may be made again for the measured one: let it finish
+	// before the directory is removed.
+	waitGen(h, "the preparation to finish", func(s Status) bool { return s.Generation.State == GenIdle && s.Fallback.Loaded })
 }
 
 func statusOf(t *testing.T, h *harness) Status {

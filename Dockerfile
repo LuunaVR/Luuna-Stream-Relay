@@ -7,7 +7,7 @@
 # never while streaming. Base images are pinned by digest; update deliberately
 # and review (Dependabot proposes updates).
 
-ARG VERSION=0.2.5
+ARG VERSION=0.2.11
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 ARG VERSION

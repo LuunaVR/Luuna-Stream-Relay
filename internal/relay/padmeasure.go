@@ -8,12 +8,10 @@ import "time"
 // window is taken. A one-second reading would not do: a constant-bitrate encoder swings from
 // second to second, mostly around its keyframes.
 
-var (
-	padMeasureDelay  = 3 * time.Second  // wait after the input starts before measuring
-	padMeasureWindow = 10 * time.Second // length of the average
-)
-
 const (
+	defaultPadMeasureDelay  = 3 * time.Second  // wait after the input starts before measuring
+	defaultPadMeasureWindow = 10 * time.Second // length of the average
+
 	padRound     = 100 // the measured rate is rounded to this many kbps
 	padTolerance = 300 // a kept clip padded within this many kbps of the target still fits
 )
@@ -61,13 +59,13 @@ func (c *Channel) measurePad(now time.Time) {
 		pm.seen = now
 	}
 	if pm.from.IsZero() {
-		if now.Sub(pm.seen) >= padMeasureDelay {
+		if now.Sub(pm.seen) >= c.cfg.PadMeasureDelay {
 			pm.from, pm.bytes0 = now, c.stats.InBytes
 		}
 		return
 	}
 	el := now.Sub(pm.from)
-	if el < padMeasureWindow {
+	if el < c.cfg.PadMeasureWindow {
 		return
 	}
 	pm.done = true
