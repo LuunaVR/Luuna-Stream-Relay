@@ -38,7 +38,7 @@ import (
 
 // version is the release number, shown in the page's footer. It is changed by hand when there is a
 // release (the build can override it with -ldflags "-X main.version=...").
-var version = "0.2.3"
+var version = "0.2.4"
 
 func main() {
 	cfgPath := flag.String("config", "", "path to the relay configuration file (JSON)")
@@ -117,6 +117,7 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 			RequireFallback: cc.RequireFallback == nil || *cc.RequireFallback,
 			Policy:          policy,
 			Usage:           usageStore,
+			Log:             log.With("channel", cc.ID),
 		}
 		// Starting with OBS needs the channel and its target, both made below.
 		var self *relay.Channel
@@ -332,7 +333,7 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 		}
 	}
 	if err := previews.CanConvert(); err != nil {
-		log.Warn("the 480p preview is unavailable until FFmpeg with H.264 is installed (the original-quality preview still works in browsers that play HEVC)", "reason", err.Error())
+		log.Warn("the 480p preview is unavailable until FFmpeg with H.264 is installed", "reason", err.Error())
 	}
 	api.SetPreview(previews)
 	api.SetUsage(usageStore)

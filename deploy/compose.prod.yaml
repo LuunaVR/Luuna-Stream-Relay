@@ -19,6 +19,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 512
     mem_limit: 1400m
+    environment:
+      # Empty keeps real broadcasts locked; see docs/deployment.md, Going Live.
+      LSR_PUBLIC_PUBLISH_UNLOCK: ${LSR_PUBLIC_PUBLISH_UNLOCK:-}
     tmpfs:
       - /tmp:size=64m,mode=1777
     volumes:

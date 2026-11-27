@@ -3,6 +3,7 @@ package relay
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"slices"
 	"sync"
@@ -91,6 +92,9 @@ type Config struct {
 	ReconnectMax   int
 	Tick           time.Duration
 	Policy         publish.Policy
+	// Log, when set, gets a line about the state of the buffer at the moments that matter
+	// (see diag).
+	Log *slog.Logger
 }
 
 func (c Config) withDefaults() Config {
@@ -205,6 +209,8 @@ type segment struct {
 	holdGaveUp bool      // the hold ran out (maxVideoHold): the video plays on while waiting
 	margins    []float64
 	lastAdjust time.Time
+	started    time.Time // when the segment began
+	driftMs    float64   // how far adaptDrift has moved the schedule in all
 	pres       presentation
 }
 
@@ -346,6 +352,7 @@ type Channel struct {
 	bufBytes        int
 	nextSeq         uint64
 	lastSeq         uint64
+	lastDiag        time.Time
 	out             outputState
 	seg             segment
 	manual          bool
@@ -646,6 +653,7 @@ func (h *IngestHandle) Close() {
 	})
 	_ = h.c.do(func(now time.Time) {
 		if h.c.ing.handle == h && h.c.ing.connected {
+			h.c.diag(now, "input ended", "encoder_said_stop", h.clean)
 			h.c.ing.connected = false
 			h.c.endInputPreview()
 			h.c.abortRecording("OBS disconnected during the recording", now)
@@ -866,6 +874,7 @@ func (c *Channel) stopOutput(now time.Time, reason string) {
 	if c.out.state == OutputIdle {
 		return
 	}
+	c.diag(now, "output stopping", "reason", reason)
 	c.endSession(now, reason)
 	if c.out.pub != nil {
 		close(c.out.pub.stop)
@@ -989,6 +998,10 @@ func (c *Channel) tick(now time.Time) {
 			c.startSegment(now)
 		case SourceIngest:
 			c.runIngest(now)
+			if now.Sub(c.lastDiag) >= diagEvery {
+				c.lastDiag = now
+				c.diag(now, "input segment")
+			}
 		case SourceFallback:
 			c.runFallback(now)
 		}
@@ -1239,6 +1252,7 @@ func (c *Channel) startIngest(idx int, now time.Time) {
 		wallAnchor: c.anchorAfter(outDTS, notBefore),
 		minSrcDTS:  p.DTS,
 		lastAdjust: now,
+		started:    now,
 	}
 	if fd := c.ingestFrameDuration(); fd > 0 {
 		c.out.frameDur = fd
@@ -1248,6 +1262,7 @@ func (c *Channel) startIngest(idx int, now time.Time) {
 	c.closeFallbackSpan(now)
 	c.fallbackSince, c.outageRefreshed = time.Time{}, time.Time{}
 	c.event(now, "source: input")
+	c.diag(now, "input segment started", "first_frame_waited_ms", now.Sub(p.Arrival).Milliseconds(), "starts_in_ms", notBefore.Sub(now).Milliseconds())
 }
 
 func (c *Channel) runIngest(now time.Time) {
@@ -1264,6 +1279,10 @@ func (c *Channel) runIngest(now time.Time) {
 			// The input ended: keep everything up to the last complete point
 			// and drop trailing frames whose predecessors never arrived.
 			s.cutSeq, s.cut = c.completeCut(s, c.lastSeq, true), true
+		}
+		if s.cut {
+			c.diag(now, "input segment cut", "cut_seq", s.cutSeq, "last_seq", c.lastSeq, "manual", c.manual,
+				"problem", c.ing.problem != "", "generation_changed", c.ing.gen != s.gen)
 		}
 	}
 	for len(c.buf) > 0 {
@@ -1298,6 +1317,7 @@ func (c *Channel) runIngest(now time.Time) {
 		}
 	}
 	if s.cut && !c.hasPending(s) {
+		c.diag(now, "input segment drained", "stopped_on_purpose_and_gone", c.ing.endedClean && !c.ing.connected)
 		if c.ing.endedClean && !c.ing.connected {
 			c.stopOutput(now, "OBS stopped the stream")
 			return
@@ -1368,6 +1388,7 @@ func (c *Channel) adaptDrift(s *segment, p *Packet, now time.Time) {
 	slices.Sort(sorted)
 	errMs := sorted[len(sorted)/2] - float64(c.delay().Milliseconds())
 	adj := math.Max(-2, math.Min(2, errMs))
+	s.driftMs += adj
 	s.wallAnchor = s.wallAnchor.Add(-time.Duration(adj * float64(time.Millisecond)))
 }
 
