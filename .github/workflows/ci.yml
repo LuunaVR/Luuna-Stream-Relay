@@ -1,9 +1,9 @@
 name: CI
 
 # Tests, static checks, the publication gate and a container smoke test. Runs on
-# every push to main and every pull request; read-only permissions. The Windows
-# tests cost twice the minutes, so they run for pull requests, releases, weekly
-# and by hand, not for every push.
+# every push to main and every pull request; read-only permissions. A change that
+# only touches Markdown files skips the tests and the image build (nothing in them
+# can change); the privacy scan and the workflow lint always run.
 on:
   push:
     branches: [main]
@@ -25,8 +25,49 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look at what changed
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          # Everything counts as code unless the comparison works and shows only Markdown files
+          # (a new branch, a force push, a tag, a weekly or manual run all count as code).
+          base=""
+          case "$EVENT" in
+            push) base="$BEFORE" ;;
+            pull_request) base="$BASE" ;;
+          esac
+          code=true
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            code=false
+            for f in $(git diff --name-only "$base" HEAD); do
+              case "$f" in
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code changed: $code" >> "$GITHUB_STEP_SUMMARY"
+
   test-linux:
     name: Test Linux
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -68,8 +109,8 @@ jobs:
 
   test-windows:
     name: Test Windows
-    # Not for a plain push to main (Windows minutes count double); a release tag still runs it.
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -117,6 +158,8 @@ jobs:
 
   image:
     name: Docker Image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

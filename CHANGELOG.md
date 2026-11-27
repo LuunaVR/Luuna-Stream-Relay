@@ -7,6 +7,15 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [0.2.13] - 2026-11-27
+
+### Changed
+
+- The Windows tests run for every push again.
+- A push or pull request that changes only Markdown files skips the tests, the image build and
+  the security scan. The privacy scan and the workflow lint still run, and anything else counts
+  as code.
+
 ## [0.2.12] - 2026-11-27
 
 ### Fixed

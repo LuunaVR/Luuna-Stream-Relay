@@ -10,8 +10,8 @@ permissions unless they need more.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| CI | Every push to `main`, every pull request, weekly, manual, and as the first step of a release | Runs gofmt, `go vet`, staticcheck and the whole test suite with the race detector on Linux, with the Go build cache kept between runs. Runs `go vet` and the suite on Windows, but not for a plain push to `main` (Windows minutes count double): only for pull requests, releases, the weekly run and manual runs. Runs the privacy scan, lints the workflows, and builds the container image with a start-up and health smoke test. |
-| Security | Push to `main`, pull requests, weekly, manual | Runs `govulncheck` on the code. Runs CodeQL for Go and JavaScript on public repositories only. |
+| CI | Every push to `main`, every pull request, weekly, manual, and as the first step of a release | Runs gofmt, `go vet`, staticcheck and the whole test suite with the race detector on Linux, with the Go build cache kept between runs. Runs `go vet` and the suite on Windows. Builds the container image with a start-up and health smoke test. These three are skipped when a push or pull request changes only Markdown files. Always runs the privacy scan and lints the workflows. |
+| Security | Push to `main` and pull requests (not for Markdown-only changes), weekly, manual | Runs `govulncheck` on the code. Runs CodeQL for Go and JavaScript on public repositories only. |
 | Image Scan | Changes to `Dockerfile`, `go.mod`, `deploy/` or the workflow itself, weekly, manual | Builds the image and fails on known fixable HIGH or CRITICAL vulnerabilities. It also checks the Dockerfiles for risky settings. The scanner is Trivy, a pinned release verified by checksum. |
 | Publish Release | A release published on GitHub's release page, a pushed tag `vX.Y.Z` (or `vX.Y.Z-suffix`), or a manual run | Checks the version against the code, re-runs CI, builds the binaries and the container image, and publishes them. |
 | Deploy | Manual, with approval | Copies the stack files to the server and runs the rollback-safe deploy script. Does nothing until enabled. |

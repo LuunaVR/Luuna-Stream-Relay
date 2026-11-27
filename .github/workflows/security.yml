@@ -7,7 +7,9 @@ name: Security
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md"] # nothing in a Markdown file can change what the scan looks at
   pull_request:
+    paths-ignore: ["**.md"]
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:

@@ -38,7 +38,7 @@ import (
 
 // version is the release number, shown in the page's footer. It is changed by hand when there is a
 // release (the build can override it with -ldflags "-X main.version=...").
-var version = "0.2.12"
+var version = "0.2.13"
 
 func main() {
 	cfgPath := flag.String("config", "", "path to the relay configuration file (JSON)")
