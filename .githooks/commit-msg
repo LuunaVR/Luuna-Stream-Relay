@@ -3,4 +3,4 @@
 # the commit-format workflow on GitHub).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-grep -v '^#' "$1" | "$ROOT/scripts/commit-message-check.sh"
+grep -v '^#' "$1" | sh "$ROOT/scripts/commit-message-check.sh"

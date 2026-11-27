@@ -9,7 +9,7 @@ head=${2:-HEAD}
 case "$base" in ""|0000000000000000000000000000000000000000) range=$head; list=$(git rev-list --no-merges -n 1 "$head") ;; *) list=$(git rev-list --no-merges "$base..$head") ;; esac
 bad=0
 for c in $list; do
-  if ! git log -1 --format=%B "$c" | "$ROOT/scripts/commit-message-check.sh"; then
+  if ! git log -1 --format=%B "$c" | sh "$ROOT/scripts/commit-message-check.sh"; then
     echo "  commit: $(git log -1 --format='%h %s' "$c")" >&2
     bad=1
   fi

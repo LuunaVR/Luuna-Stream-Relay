@@ -10,9 +10,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$zero" ] && continue
   pushed="${pushed:+$pushed }$local_sha"
   if [ "$remote_sha" = "$zero" ]; then
-    (cd "$ROOT" && for c in $(git rev-list --no-merges "$local_sha" --not --remotes); do git log -1 --format=%B "$c" | ./scripts/commit-message-check.sh || { echo "  commit: $(git log -1 --format='%h %s' "$c")" >&2; exit 1; }; done)
+    (cd "$ROOT" && for c in $(git rev-list --no-merges "$local_sha" --not --remotes); do git log -1 --format=%B "$c" | sh ./scripts/commit-message-check.sh || { echo "  commit: $(git log -1 --format='%h %s' "$c")" >&2; exit 1; }; done)
   else
-    (cd "$ROOT" && ./scripts/check-commit-messages.sh "$remote_sha" "$local_sha")
+    (cd "$ROOT" && sh ./scripts/check-commit-messages.sh "$remote_sha" "$local_sha")
   fi
 done
 "$ROOT/scripts/privacy-scan.sh"
