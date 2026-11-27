@@ -1,5 +1,7 @@
 /* OBS dock: one column that works from about 200 px wide, in the same language as the dashboard. */
 html, body { background: #101014; }
+/* The dock page does not keep a strip free for a scrollbar: it would make the right margin wider than the left. */
+html { scrollbar-gutter: auto; }
 body { font-size: 12px; line-height: 1.4; }
 .dock { padding: 10px; }
 .stack { display: grid; gap: 10px; }

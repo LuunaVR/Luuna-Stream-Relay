@@ -429,9 +429,11 @@ Code: `internal/relay/limits.go`, `internal/relay/preview.go`, `internal/preview
   slow that frames are skipped to the next keyframe can drift them by the skipped time).
 - **Live bitrate for the dock.** The per-second rates above feed the limits and the history. For
   the OBS dock the channel loop also takes the rate of every 200 ms and keeps the average of
-  the last five (one second) in an atomic (`Channel.LiveRates`), so `GET /channels/{id}/rates`
+  the last ten (two seconds, one keyframe interval) in an atomic (`Channel.LiveRates`), so `GET /channels/{id}/rates`
   (about 40 bytes, not cached, no wait for the loop) can be asked five times a second; the dock
-  does that while it is visible and redraws its small chart at that pace.
+  does that while it is visible, smooths each value a little more as it arrives and draws the small
+  chart about thirty times a second with every value placed by the time it arrived, so the line slides
+  left continuously.
 - **Kept 480p copy of the fallback.** Watching the fallback does not convert it while the
   viewer waits: when a clip is prepared or recorded the relay's `ClipReady` hook makes the
   480p copy once (`preview.BuildClipPreview`: the whole clip through FFmpeg, as fast as it goes,

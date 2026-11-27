@@ -282,13 +282,21 @@ func (s *Service) openConverted(feed *relay.PreviewFeed) (*Stream, error) {
 	if sound != nil {
 		go sound.serve(feed, stopped)
 	}
+	// Wait may be called once: both a stop and the end of FFmpeg's output come here, whichever is
+	// first, and the other waits for the same answer.
+	var waitOnce sync.Once
+	var waitErr error
+	wait := func() error {
+		waitOnce.Do(func() { waitErr = cmd.Wait() })
+		return waitErr
+	}
 	var stopOnce sync.Once
 	stop := func() {
 		stopOnce.Do(func() {
 			close(stopped)
 			feed.Close()
 			_ = cmd.Process.Kill()
-			go func() { _ = cmd.Wait() }()
+			go func() { _ = wait() }()
 		})
 	}
 	go func() { // the frames into FFmpeg
@@ -317,7 +325,7 @@ func (s *Service) openConverted(feed *relay.PreviewFeed) (*Stream, error) {
 		for {
 			b, err := readBox(br)
 			if err != nil {
-				exit.set(cmd.Wait()) // how FFmpeg ended, for the message if it was not asked to
+				exit.set(wait()) // how FFmpeg ended, for the message if it was not asked to
 			}
 			select {
 			case boxes <- result{b, err}:

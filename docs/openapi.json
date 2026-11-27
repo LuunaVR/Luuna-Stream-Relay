@@ -2185,7 +2185,7 @@
             }
           }
         },
-        "description": "The bitrate from OBS and to the destination in bits per second, the average of the last second, renewed five times a second. A few bytes, answered without waiting for the channel, so the OBS dock asks for it five times a second for its chart. Not cached.",
+        "description": "The bitrate from OBS and to the destination in bits per second, the average of the last two seconds, renewed five times a second. A few bytes, answered without waiting for the channel, so the OBS dock asks for it five times a second for its chart. Not cached.",
         "parameters": [
           {
             "$ref": "#/components/parameters/channelId"

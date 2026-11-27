@@ -201,6 +201,8 @@ type segment struct {
 	// video's run number finishLoop is then played to its end before the stream goes back.
 	finishing  bool
 	finishLoop int64
+	holdAt     time.Time // when the finished video began to be held on its last frame
+	holdGaveUp bool      // the hold ran out (maxVideoHold): the video plays on while waiting
 	margins    []float64
 	lastAdjust time.Time
 	pres       presentation
@@ -379,8 +381,9 @@ type Channel struct {
 	rateInBase        uint64
 	rateOutBase       uint64
 	// liveAt and the rest give the page a bitrate that moves several times a second: every 200 ms
-	// the rate of that stretch is taken, and what is shown is the average of the last five (one
-	// second), so it is steady (a keyframe does not make it jump) but changes five times a second.
+	// the rate of that stretch is taken, and what is shown is the average of the last ten (two
+	// seconds, one keyframe interval), so it is steady (a keyframe does not make it jump) but
+	// changes five times a second.
 	liveAt                  time.Time
 	liveInBase, liveOutBase uint64
 	liveIn, liveOut         [liveWindow]float64
@@ -1045,8 +1048,8 @@ func (c *Channel) maybeAutoStart(now time.Time) {
 	}()
 }
 
-// LiveRates is the bitrate in and out, in bits per second, averaged over the last second and
-// renewed five times a second.
+// LiveRates is the bitrate in and out, in bits per second, averaged over the last two seconds
+// and renewed five times a second.
 type LiveRates struct {
 	In  float64 `json:"inBps"`
 	Out float64 `json:"outBps"`
@@ -1054,7 +1057,7 @@ type LiveRates struct {
 
 const (
 	liveStep   = 200 * time.Millisecond
-	liveWindow = 5
+	liveWindow = 10
 )
 
 // LiveRates returns the latest rates. It does not wait for the channel loop.
@@ -1420,9 +1423,37 @@ func (c *Channel) startFallback(now time.Time) {
 	c.event(now, "source: fallback")
 }
 
+// maxVideoHold is the longest the finished fallback video is held on its last frame while the
+// switch back to OBS waits for a keyframe; after that the video plays again rather than freeze.
+const maxVideoHold = 6 * time.Second
+
+// videoFinished says the fallback video has been played to its end under Finish Fallback Video and
+// is being held on its last frame until the switch back to OBS.
+func (c *Channel) videoFinished(now time.Time) bool {
+	s := &c.seg
+	if !c.settings.FinishFallbackVideo || !s.finishing || s.holdGaveUp || s.player == nil || s.player.loop <= s.finishLoop || !finishableClip(s.player.clip) {
+		return false
+	}
+	if s.holdAt.IsZero() {
+		s.holdAt = now
+	}
+	if now.Sub(s.holdAt) > maxVideoHold {
+		// OBS could not be switched to in that time: play the video again instead of freezing.
+		s.holdGaveUp, s.holdAt = true, time.Time{}
+		return false
+	}
+	return true
+}
+
 func (c *Channel) runFallback(now time.Time) {
 	s := &c.seg
 	for i := 0; i < 2000; i++ {
+		// Finish Fallback Video: the video has played to its end and OBS is ready, but the switch
+		// back has to wait for one of OBS's keyframes (up to a keyframe interval away). Nothing more
+		// is sent meanwhile, so the viewers see the video's last picture, not it starting over.
+		if c.videoFinished(now) {
+			break
+		}
 		p, d := s.player.next()
 		outDTS := d + s.offset
 		if now.Before(s.release(outDTS)) {
@@ -1434,12 +1465,12 @@ func (c *Channel) runFallback(now time.Time) {
 		s.player.advance()
 	}
 	if c.manual || c.holdingFallback(now) || !c.ingestUsable() || now.Sub(c.ing.stableSince) < c.cfg.ReturnStable {
-		s.finishing = false // not ready (again): a later return starts a new wait
+		s.finishing, s.holdAt = false, time.Time{} // not ready (again): a later return starts a new wait
 		return
 	}
 	// Finish Fallback Video: OBS is ready, but a recorded or uploaded video that is playing is
 	// played to its end first (the run that is playing when OBS became ready, however far in).
-	if c.settings.FinishFallbackVideo && finishableClip(s.player.clip) {
+	if c.settings.FinishFallbackVideo && finishableClip(s.player.clip) && !s.holdGaveUp {
 		if !s.finishing {
 			s.finishing, s.finishLoop = true, s.player.loop
 			if s.player.idx == 0 {

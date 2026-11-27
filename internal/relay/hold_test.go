@@ -267,3 +267,48 @@ func TestWaitingForTheVideoIsNotAnOutage(t *testing.T) {
 		t.Fatal("the broadcast ended while OBS was fine and the video was only being finished")
 	}
 }
+
+// Finish Fallback Video: when the video has played to its end and the switch back to OBS has to wait
+// for a keyframe, nothing of the video's next run is sent (viewers see its last picture, not it
+// starting over).
+func TestAFinishedFallbackVideoIsHeldNotPlayedAgain(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{Delay: 1500 * time.Millisecond})
+	h.videoClip(t, "recorded")
+	f := h.liveOnOBS(t)
+	defer f.disconnect()
+	if err := h.ch.SetSettings(Settings{FinishFallbackVideo: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.onFallbackThenOBSBack(t, f)
+	deadline := time.Now().Add(15 * time.Second)
+	sawHold := false
+	for time.Now().Before(deadline) {
+		var loop, finishLoop, idx int64
+		var fallback, finishing bool
+		if err := h.ch.do(func(time.Time) {
+			s := &h.ch.seg
+			if s.kind == SourceFallback && s.player != nil {
+				fallback, finishing, loop, finishLoop, idx = true, s.finishing, s.player.loop, s.finishLoop, int64(s.player.idx)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !fallback {
+			break // back on OBS
+		}
+		if finishing && loop > finishLoop {
+			sawHold = true
+			if idx != 0 {
+				t.Fatalf("the video played %d packets of its next run while waiting for the switch back", idx)
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !h.sourceIs(SourceIngest) {
+		t.Fatal("it never went back to OBS")
+	}
+	if !sawHold {
+		t.Log("the switch back came with no wait for a keyframe, so there was nothing to hold")
+	}
+}

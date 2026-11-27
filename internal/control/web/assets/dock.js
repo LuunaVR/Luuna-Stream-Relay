@@ -130,19 +130,36 @@
     $('dAlert').textContent = msg;
   }
 
-  // The last minute of bitrate (input purple, output blue), drawn small. The relay renews the
-  // rates five times a second (a one second average, so a keyframe does not make it jump) and the
-  // dock asks for them that often: a few bytes each, and a small chart redrawn five times a second,
-  // which costs OBS next to nothing. It is also redrawn when the dock is resized.
-  const RATE_MS = 200;      // five times a second
-  const RING = 300;         // a minute of them
-  let hist = null;
+  // The last minute of bitrate (input purple, output blue), drawn small. The relay renews the rates
+  // five times a second (the average of the last two seconds, so a keyframe does not make it jump)
+  // and the dock asks for them that often: a few bytes each. Each value is smoothed a little more
+  // as it arrives, and the chart is drawn about thirty times a second with every value placed by
+  // the time it arrived, so the line slides left continuously instead of stepping five times a
+  // second. A small canvas drawn thirty times a second costs OBS next to nothing, and nothing is
+  // drawn while the dock is hidden.
+  const RATE_MS = 200;      // the rates are asked for five times a second
+  const SPAN = 60000;       // the chart shows the last minute
+  const SMOOTH_MS = 700;    // time constant of the smoothing of each arriving value
+  const FRAME_MS = 33;      // redrawn about thirty times a second
+  const samples = [];       // { t, i, o }: when it arrived, the input and the output, smoothed
   let ratesAt = 0;          // when the last rates arrived
-  const ringIn = [], ringOut = [];
-  const pushRates = (inn, out) => {
-    ringIn.push(inn); ringOut.push(out);
-    if (ringIn.length > RING) { ringIn.shift(); ringOut.shift(); }
-    hist = { inBps: ringIn, outBps: ringOut };
+  // The two numbers under the chart are steadier than the chart: each is smoothed over a few
+  // seconds and the text is written once a second, so it can be read.
+  const NUM_MS = 2500;      // time constant of the smoothing of the numbers
+  const NUM_EVERY = 1000;   // the numbers are rewritten once a second
+  let numIn = null, numOut = null, numAt = 0, numLast = 0;
+  let scaleHi = 0, scaleLo = 0;
+  const pushRates = (inn, out, t) => {
+    t = t === undefined ? performance.now() : t;
+    const last = samples[samples.length - 1];
+    let i = inn, o = out;
+    if (last) {
+      const k = 1 - Math.exp(-Math.max(1, t - last.t) / SMOOTH_MS);
+      i = last.i + (inn - last.i) * k;
+      o = last.o + (out - last.o) * k;
+    }
+    samples.push({ t, i, o });
+    while (samples.length > 2 && samples[1].t < t - SPAN - 2000) samples.shift();
   };
   function curve(g, pts) {
     g.moveTo(pts[0][0], pts[0][1]);
@@ -159,22 +176,29 @@
     const g = c.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    const inn = (hist && hist.inBps) || [], out = (hist && hist.outBps) || [];
-    const n = Math.max(inn.length, out.length);
-    if (n < 2) return;
-    // The scale starts a little under the lowest value, so a steady stream is a calm line and
-    // a real dip is visible (it does not start at zero, which would flatten everything).
-    const all = inn.concat(out).filter((v) => v > 0);
-    const hi = Math.max(1e6, ...all) * 1.08;
-    const lo = all.length ? Math.max(0, Math.min(...all) * 0.6) : 0;
-    const x = (i) => (i / (n - 1)) * w;
-    const y = (v) => h - 3 - (Math.max(0, v - lo) / Math.max(1, hi - lo)) * (h - 8);
-    const pts = (arr) => arr.map((v, i) => [x(i), y(v || 0)]);
-    const line = (arr, color, fill) => {
-      if (arr.length < 2) return;
-      const p = pts(arr);
+    if (samples.length < 2) return;
+    const now = performance.now(), t0 = now - SPAN;
+    const vis = samples.filter((p) => p.t >= t0 - 1500);
+    if (vis.length < 2) return;
+    // The line goes on to the right edge with the latest value, so it never stops short.
+    const end = vis[vis.length - 1];
+    vis.push({ t: now, i: end.i, o: end.o });
+    // The scale starts a little under the lowest value, so a steady stream is a calm line and a
+    // real dip is visible (it does not start at zero, which would flatten everything). It eases
+    // toward its target, so it does not jump when a high or low value leaves the chart.
+    const all = [];
+    for (const p of vis) { if (p.i > 0) all.push(p.i); if (p.o > 0) all.push(p.o); }
+    const targetHi = Math.max(1e6, ...all) * 1.08;
+    const targetLo = all.length ? Math.max(0, Math.min(...all) * 0.6) : 0;
+    if (!scaleHi) { scaleHi = targetHi; scaleLo = targetLo; }
+    scaleHi += (targetHi - scaleHi) * 0.08;
+    scaleLo += (targetLo - scaleLo) * 0.08;
+    const x = (t) => ((t - t0) / SPAN) * w;
+    const y = (v) => h - 3 - (Math.max(0, v - scaleLo) / Math.max(1, scaleHi - scaleLo)) * (h - 8);
+    const line = (key, color, fill) => {
+      const p = vis.map((q) => [x(q.t), y(q[key] || 0)]);
       if (fill) {
-        g.beginPath(); curve(g, p); g.lineTo(w, h); g.lineTo(0, h); g.closePath();
+        g.beginPath(); curve(g, p); g.lineTo(w, h); g.lineTo(x(vis[0].t), h); g.closePath();
         const grad = g.createLinearGradient(0, 0, 0, h);
         grad.addColorStop(0, 'rgba(169, 112, 255, 0.28)'); grad.addColorStop(1, 'rgba(169, 112, 255, 0)');
         g.fillStyle = grad; g.fill();
@@ -182,20 +206,27 @@
       g.beginPath(); curve(g, p);
       g.strokeStyle = color; g.lineWidth = 1.6; g.lineJoin = 'round'; g.stroke();
     };
-    line(inn, '#a970ff', true);
-    line(out, '#6cc4f5', false);
+    line('i', '#a970ff', true);
+    line('o', '#6cc4f5', false);
   }
-  // The chart starts from the last minute the relay kept (one value a second, spread over the five
-  // a second the live values come in), then follows the live rates.
+  let lastFrame = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (ts - lastFrame < FRAME_MS || document.hidden || $('dMain').hidden) return;
+    lastFrame = ts;
+    drawSpark();
+  }
+  requestAnimationFrame(frame);
+  // The chart starts from the last minute the relay kept (one value a second), then follows the
+  // live rates.
   async function loadHistory() {
     if (!S.channel) return;
     const r = await api('GET', path('/history?seconds=60'));
     if (!r.ok) return;
-    ringIn.length = 0; ringOut.length = 0;
+    samples.length = 0;
     const a = r.data.inBps || [], b = r.data.outBps || [];
-    const per = Math.max(1, Math.round((r.data.intervalSeconds || 1) * 1000 / RATE_MS));
-    for (let i = 0; i < Math.max(a.length, b.length); i++) for (let k = 0; k < per; k++) pushRates(a[i] || 0, b[i] || 0);
-    drawSpark();
+    const step = (r.data.intervalSeconds || 1) * 1000, n = Math.max(a.length, b.length), now = performance.now();
+    for (let k = 0; k < n; k++) pushRates(a[k] || 0, b[k] || 0, now - (n - 1 - k) * step);
   }
   let ratesBusy = false;
   async function pollRates() {
@@ -210,13 +241,21 @@
       const r = await resp.json();
       ratesAt = Date.now();
       pushRates(r.inBps || 0, r.outBps || 0);
-      const st = S.status, live = st && st.output !== 'idle';
-      setText('nIn', (st && st.inputConnected ? LSR.fmtBps(r.inBps).v : '0') + ' Mbps');
-      setText('nOut', (live ? LSR.fmtBps(r.outBps).v : '0') + ' Mbps');
-      drawSpark();
+      const now = performance.now();
+      if (numIn === null) { numIn = r.inBps || 0; numOut = r.outBps || 0; } else {
+        const k = 1 - Math.exp(-Math.max(1, now - numLast) / NUM_MS);
+        numIn += ((r.inBps || 0) - numIn) * k;
+        numOut += ((r.outBps || 0) - numOut) * k;
+      }
+      numLast = now;
+      if (now - numAt >= NUM_EVERY) {
+        numAt = now;
+        const st = S.status, live = st && st.output !== 'idle';
+        setText('nIn', (st && st.inputConnected ? LSR.fmtBps(numIn).v : '0') + ' Mbps');
+        setText('nOut', (live ? LSR.fmtBps(numOut).v : '0') + ' Mbps');
+      }
     } catch { /* the next one tries again */ } finally { ratesBusy = false; }
   }
-  window.addEventListener('resize', drawSpark);
 
   async function poll() {
     const r = await api('GET', path('/status'));
@@ -256,7 +295,7 @@
   (async () => {
     LSR.every(() => (LSR.current && !$('dMain').hidden ? poll() : null), 1000);
     setInterval(pollRates, RATE_MS);
-    LSR.every(() => (LSR.current && !$('dMain').hidden && !ringIn.length ? loadHistory() : null), 3000);
+    LSR.every(() => (LSR.current && !$('dMain').hidden && !samples.length ? loadHistory() : null), 3000);
     // A dock link carries its token in the fragment (never sent to a server).
     const frag = new URLSearchParams(location.hash.slice(1));
     const fromLink = frag.get('t');
