@@ -353,6 +353,7 @@ type Channel struct {
 	nextSeq         uint64
 	lastSeq         uint64
 	lastDiag        time.Time
+	pm              padMeasure
 	out             outputState
 	seg             segment
 	manual          bool
@@ -975,6 +976,7 @@ func (c *Channel) tick(now time.Time) {
 	c.updateRates(now)
 	c.maybeAutoStart(now)
 	c.maybeAutoBlack(now)
+	c.measurePad(now)
 	if c.ing.connected && !c.ing.lastVideoArrival.IsZero() && !c.ing.stalled &&
 		now.Sub(c.ing.lastVideoArrival) > c.stallTimeout() {
 		c.ing.stalled = true

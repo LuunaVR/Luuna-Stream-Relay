@@ -283,8 +283,9 @@ cost a few hundred bytes each.
 
 **Padding.** Filler data NAL units (type 38) raise the average to the stream's bitrate,
 as OBS's constant-bitrate encoder produces for a static scene. The target follows the
-input bitrate measured while learning (capped at 12000 kbps), or `fallback_pad_kbps`
-(0 turns padding off).
+average input bitrate, measured once per OBS connection: 3 seconds after the input starts,
+while it is healthy, over a 10 second window, rounded to 100 kbps and capped at 12000 kbps.
+`fallback_pad_kbps` sets it by hand (0 turns padding off).
 
 **Self-check.** Before a clip is offered, FFmpeg decodes the generator's own pictures
 under the reference parameter sets and every frame must match exactly.
@@ -314,7 +315,7 @@ whole host, at a lower priority and bounded to 20 minutes.
 **Cache.** Every prepared clip is kept as `prepared-<kind>.flv` with a `.json` holding
 the encoder settings key and the padding. An upload is prepared and kept without
 changing the fallback in use. Make Active loads a kept clip at once and prepares again
-only when the encoder settings or the padding changed. Uploads stay as received
+only when the encoder settings changed or the padding differs by more than 300 kbps. Uploads stay as received
 (`fallback-image.bin`, `fallback-video.bin`) whichever fallback is in use, and Preview
 Fallback plays a kept 480p copy (`preview-<source>.mp4`).
 

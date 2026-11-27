@@ -7,6 +7,16 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [0.2.5] - 2026-11-27
+
+### Fixed
+
+- A prepared fallback is no longer prepared again each time OBS connects. The padding bitrate
+  came from a single one-second reading, which swings widely, so a kept video or black screen
+  often no longer matched. It is now the average over 10 seconds, taken 3 seconds after the
+  input starts, rounded to 100 kbps, and a kept clip is reused while its padding is within
+  300 kbps.
+
 ## [0.2.4] - 2026-11-27
 
 ### Added

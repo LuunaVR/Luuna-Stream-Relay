@@ -145,7 +145,9 @@ func savePrepared(dir string, kind GenKind, flv []byte, m preparedMeta) {
 }
 
 // preparedFits says whether the kept prepared clip of a kind is for these encoder settings and
-// this padding. (A new upload replaces the upload and the kept clip together.)
+// this padding (a padding within padTolerance of the wanted one counts: the measured bitrate of a
+// constant-bitrate stream never comes out exactly the same twice). (A new upload replaces the
+// upload and the kept clip together.)
 func preparedFits(dir string, kind GenKind, want preparedMeta) bool {
 	_, mn := preparedNames(kind)
 	b, err := os.ReadFile(filepath.Join(dir, mn))
@@ -153,7 +155,7 @@ func preparedFits(dir string, kind GenKind, want preparedMeta) bool {
 		return false
 	}
 	var have preparedMeta
-	return json.Unmarshal(b, &have) == nil && have == want
+	return json.Unmarshal(b, &have) == nil && have.RefKey == want.RefKey && padsAgree(have.Pad, want.Pad)
 }
 
 func removePrepared(dir string, kind GenKind) {
@@ -292,8 +294,6 @@ func (c *Channel) setReference(ref any, now time.Time) {
 	}
 	c.ref = ref
 	newKey := g.ReferenceKey(ref)
-	// The input bitrate measured while learning is what padding follows.
-	c.noteInputRate()
 	if c.cfg.ClipDir != "" {
 		if b, err := g.MarshalReference(ref); err == nil && os.MkdirAll(c.cfg.ClipDir, 0o700) == nil {
 			_ = writeFileAtomic(filepath.Join(c.cfg.ClipDir, referenceFileName), b)
@@ -635,9 +635,9 @@ func (c *Channel) onGenerationResult(res genResult, now time.Time) {
 	c.event(now, "fallback %s prepared and installed (%.1f s)", name, float64(res.clip.Duration)/1000)
 }
 
-// padKbps is the average bitrate generated clips are padded to: a fixed value
-// from the configuration, the input bitrate measured when the encoder settings
-// were learned (default), or none.
+// padKbps is the average bitrate generated clips are padded to: a fixed value from the
+// configuration, the average input bitrate measured at the start of a stream (default, see
+// measurePad), or none. Before the first measurement the current one-second rate stands in.
 func (c *Channel) padKbps() int {
 	switch {
 	case c.cfg.PadKbps < 0:
@@ -645,22 +645,14 @@ func (c *Channel) padKbps() int {
 	case c.cfg.PadKbps > 0:
 		return min(c.cfg.PadKbps, maxPadKbps)
 	}
-	if c.refKbps == 0 && c.rateIn > 0 {
-		c.noteInputRate() // not measurable yet when the settings were learned
+	if c.refKbps == 0 {
+		return min(int(c.rateIn/1000), maxPadKbps)
 	}
 	return c.refKbps
 }
 
-// noteInputRate remembers the measured input bitrate (capped) as the padding
-// target and saves it next to the learned encoder settings.
-func (c *Channel) noteInputRate() {
-	kbps := int(c.rateIn / 1000)
-	if kbps <= 0 {
-		return
-	}
-	if kbps > maxPadKbps {
-		kbps = maxPadKbps
-	}
+// savePadKbps keeps the measured padding target next to the learned encoder settings.
+func (c *Channel) savePadKbps(kbps int) {
 	c.refKbps = kbps
 	if c.cfg.ClipDir != "" && os.MkdirAll(c.cfg.ClipDir, 0o700) == nil {
 		_ = writeFileAtomic(filepath.Join(c.cfg.ClipDir, rateFileName), []byte(strconv.Itoa(kbps)))

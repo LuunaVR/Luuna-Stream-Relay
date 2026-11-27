@@ -333,7 +333,10 @@ func TestPreparedClipAndSettingsComeBackAfterARestart(t *testing.T) {
 func TestNewEncoderSettingsPrepareTheGeneratedClipAgain(t *testing.T) {
 	t.Parallel()
 	f := &fakeGen{refName: "settings-A"}
-	h, dir := genHarness(t, f)
+	// A fixed padding: what is under test here is the encoder settings, not the measured bitrate.
+	dir := filepath.Join(t.TempDir(), "clips")
+	f.t, f.opts, f.learnAt = t, testOptions(1, 1), 20
+	h := newHarness(t, Config{ClipDir: dir, MinClipSeconds: 1, Generator: f, AutoBlackDelay: time.Millisecond, PadKbps: 4000})
 	feed := startFeeder(t, h.ch, testOptions(1, 1), h.log)
 	waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" })
 	if err := h.ch.StartGeneration(GenImage, []byte("IMG-logo")); err != nil {
@@ -429,8 +432,17 @@ func TestPaddingFollowsTheMeasuredBitrateUnlessConfigured(t *testing.T) {
 			t.Errorf("%s: padded to %d kbps", c.name, pad)
 		}
 		if c.cfg == 0 {
-			if b, err := os.ReadFile(filepath.Join(dir, rateFileName)); err != nil || len(b) == 0 {
-				t.Errorf("the measured rate was not saved: %v", err)
+			// The average over the measuring window is saved once it has run.
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				b, err := os.ReadFile(filepath.Join(dir, rateFileName))
+				if err == nil && len(b) > 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the measured rate was not saved: %v", err)
+				}
+				time.Sleep(20 * time.Millisecond)
 			}
 		}
 	}
