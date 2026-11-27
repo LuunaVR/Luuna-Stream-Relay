@@ -7,6 +7,13 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [0.2.12] - 2026-11-27
+
+### Fixed
+
+- The commit format check no longer fails after a force push. When the commit it compares
+  against no longer exists, it checks only the newest commit.
+
 ## [0.2.11] - 2026-11-27
 
 ### Fixed

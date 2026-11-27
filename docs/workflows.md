@@ -97,7 +97,8 @@ fix: keep the fallback running while the buffer drains
 ```
 
 The `commit-msg` and `pre-push` hooks enforce the rule on your machine. The Commit format workflow runs
-`scripts/check-commit-messages.sh` over the commits of a push or pull request and reports a broken message on GitHub.
+`scripts/check-commit-messages.sh` over the commits of a push or pull request and reports a broken message on GitHub. When the commit it compares against no longer exists (after a force push), it
+checks only the newest commit.
 
 ## Privacy Scan
 
