@@ -58,7 +58,7 @@
     else if (live) { cls = 'bad'; txt = 'Not Connected'; }
     nodeState($('nodeObs'), $('link1'), cls);
     setText('obsSub', txt);
-    $('nodeObs').setAttribute('data-tip', st.inputProblem ? 'The relay refused this input: ' + st.inputProblem : vt ? (vt.detail || 'Video') + (st.inputFps ? ', ' + st.inputFps.toFixed(2) + ' fps' : '') : 'OBS is not sending to the relay');
+    $('nodeObs').setAttribute('data-tip', st.inputProblem ? LSR.cap('The relay refused this input: ' + st.inputProblem) : vt ? (vt.detail || 'Video') + (st.inputFps ? ', ' + st.inputFps.toFixed(2) + ' fps' : '') : 'OBS is not sending to the relay');
 
     nodeState($('nodeRelay'), $('link2'), 'ok');
     const src = !live ? 'Standing By' : st.source === 'fallback' ? 'Fallback Video' : st.source === 'input' ? 'Passing OBS Through' : 'No Video';
@@ -77,15 +77,29 @@
     $('nodeOut').setAttribute('data-tip', mi.tip);
   }
 
+  const clock = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+
   function renderAlerts(st) {
     const list = [];
     // An alert with a target tab is a button that opens it.
-    const add = (cls, text, tip, tab) => list.push(tab
+    const add = (cls, text, tip, tab) => list.push((text = LSR.cap(text), tip = tip && LSR.cap(tip), tab)
       ? h('button', { class: 'alert action ' + cls, type: 'button', tip, onclick: () => A.showTab(tab) }, icon('alert'), h('span', { text }))
       : h('div', { class: 'alert ' + cls, tip }, icon('alert'), h('span', { text })));
     if (S.unreachable) add('bad', 'Relay not responding');
     else if (st) {
-      if (st.inputProblem) add('bad', 'OBS input rejected', st.inputProblem);
+      if (st.fallbackHold) {
+        const f = st.fallbackHold;
+        if (f.kind === 'video') add('warn', 'OBS is back, finishing the fallback video: ' + clock(f.remainingSeconds) + ' more',
+          'Finish Fallback Video on the Advanced tab keeps the stream on your video until it ends. Turn it off to switch back now', 'advanced');
+        else add('warn', (f.inputReady ? 'OBS is back, staying on the fallback for ' : 'Staying on the fallback for at least ') + clock(f.remainingSeconds) + ' more',
+          'The Minimum Fallback Time on the Fallback tab is holding the stream here. Set it to Default to switch back now', 'fallback');
+      }
+      if (st.pendingAddresses) {
+        add('warn', st.pendingAddresses === 1 ? 'An address is asking to send video to your channel' : st.pendingAddresses + ' addresses are asking to send video to your channel',
+          'OBS connected from an address you have not approved. Approve it on the Connections tab if it is yours, deny it if not', 'connections');
+      }
+      if (st.inputProblem && !st.inputNotice) add('bad', 'OBS input rejected', st.inputProblem);
+      if (st.inputNotice) add('bad', st.inputNotice);
       if (st.fallbackProblem) add('bad', 'Fallback clip does not match the stream', st.fallbackProblem);
       if (!st.fallbackLoaded && st.output === 'idle') add('warn', 'No fallback yet, set one up in the Fallback tab', 'The stream cannot start without a compatible fallback video', 'fallback');
       const ch = A.chan();
@@ -104,18 +118,19 @@
     $('uFps').hidden = fps === '-';
   }
 
-  // The bitrate chart. It can show any stretch up to the length of the running
-  // stream; what happened before the page was opened comes from the relay's history,
-  // and new samples are added as the page polls.
+  // The bitrate chart. Zoom with - and + (out as far as the running stream has lasted,
+  // in to ten seconds), or drag across the chart to crop it to that stretch; while
+  // dragging, and after, the picture stands still, and Reset goes back to live.
+  // What happened before the page was opened comes from the relay's history, and new
+  // samples are added as the page polls.
   const chart = new LSR.Chart($('chart'));
   const CM = LSR.chartMath;
-  let zoomKey = null;   // the viewer's choice; null means the default (two minutes)
-  let shown = '';       // the zoom buttons as drawn
-  let loadedFor = '';   // the channel and stream the history was fetched for
-  let reload = false;   // fetch again (zoom changed, page became visible)
+  let span = CM.DEFAULT_SPAN; // the live window, in seconds
+  let loadedFor = '';         // the channel and stream the history was fetched for
+  let loadedSeconds = 0;      // how far back the fetched history reaches
+  let reload = false;         // fetch again (page became visible)
   let generation = 0;
   let lastPush = 0;
-  let clockShift = 0;   // the relay's clock to this page's, from the last history answer
 
   // How long the stream has run, in seconds (0 when none is running).
   function streamSeconds(st) {
@@ -125,42 +140,65 @@
 
   async function loadHistory(seconds) {
     const mine = ++generation;
-    const r = await api('GET', A.chPath('/history?seconds=' + Math.min(21600, Math.ceil(seconds) + 30)));
+    const want = Math.min(21600, Math.ceil(seconds) + 30);
+    const r = await api('GET', A.chPath('/history?seconds=' + want));
     if (mine !== generation) return;
     if (!r.ok) { reload = true; return; }
-    const recv = Date.now();
-    const shift = recv - Date.parse(r.data.to);
-    clockShift = shift;
+    loadedSeconds = want;
+    const shift = Date.now() - Date.parse(r.data.to); // the relay's clock to this page's
     const old = CM.historyPoints(r.data).map((p) => ({ t: p.t + shift, in: p.in, out: p.out }));
     const newest = old.length ? old[old.length - 1].t : 0;
     chart.setPoints(old.concat(chart.points.filter((p) => p.t > newest)));
   }
 
-  function syncChart(st) {
-    const opts = CM.zoomOptions(streamSeconds(st));
-    const pick = CM.pickZoom(opts, zoomKey);
-    const seconds = pick ? pick.seconds : 120;
-    chart.setWindow(seconds);
-    // The whole stream starts at its own start, so the left edge stays put while it grows.
-    chart.setStart(pick && pick.key === 'stream' && st.session ? Date.parse(st.session.startedAt) + clockShift : null);
+  const viewSeconds = () => (chart.view ? (chart.view.t1 - chart.view.t0) / 1000 : span);
 
-    const box = $('chartZoom');
-    box.hidden = opts.length < 2;
-    const sig = opts.map((o) => o.key).join(',') + '|' + (pick ? pick.key : '');
-    if (sig !== shown) {
-      shown = sig;
-      box.replaceChildren(...opts.map((o) => h('button', {
-        type: 'button', role: 'radio', 'aria-checked': String(!!pick && pick.key === o.key),
-        tip: o.key === 'stream' ? 'The whole stream so far' : 'The last ' + CM.words(o.seconds),
-        onclick: () => { zoomKey = o.key; reload = true; syncChart(S.status); },
-      }, o.label)));
+  // How far back the history has to reach for what is shown.
+  function neededSeconds() {
+    return chart.view ? Math.max(span, (Date.now() - chart.view.t0) / 1000) : span;
+  }
+
+  function renderZoom(st) {
+    const cur = viewSeconds();
+    setText('zLabel', CM.spanLabel(cur));
+    $('zOut').disabled = cur >= CM.maxSpan(streamSeconds(st));
+    $('zIn').disabled = cur <= CM.MIN_SPAN;
+    $('zReset').hidden = !chart.view && span === CM.DEFAULT_SPAN;
+  }
+
+  function zoom(dir) {
+    const st = S.status;
+    const max = CM.maxSpan(streamSeconds(st));
+    if (chart.view) {
+      const next = CM.stepSpan(viewSeconds(), dir, max);
+      if (next === viewSeconds()) return;
+      const centre = (chart.view.t0 + chart.view.t1) / 2;
+      const now = Date.now();
+      const first = chart.points.length ? chart.points[0].t : now - max * 1000;
+      chart.setView(CM.fitView(centre, next * 1000, first, now - CM.DELAY));
+    } else {
+      const next = CM.stepSpan(span, dir, max);
+      if (next === span) return;
+      span = next;
+      chart.setSpan(span);
     }
+    syncChart(st);
+  }
 
+  function resetView() {
+    chart.setView(null);
+    span = CM.DEFAULT_SPAN;
+    chart.setSpan(span);
+    syncChart(S.status);
+  }
+
+  function syncChart(st) {
+    renderZoom(st);
     const key = S.channel + '|' + (st && st.session ? st.session.startedAt : '');
-    if (key !== loadedFor || reload) {
+    if (key !== loadedFor || reload || neededSeconds() + 30 > loadedSeconds) {
       loadedFor = key;
       reload = false;
-      loadHistory(seconds);
+      loadHistory(neededSeconds());
     }
   }
 
@@ -174,15 +212,18 @@
     syncChart(st);
   };
   // One live sample per this many seconds, so wide views stay light.
-  function chartStepSeconds() { return Math.ceil(chart.windowMs / 1000 / 720); }
-  A.onChannelChange = () => { chart.setPoints([]); loadedFor = ''; lastPush = 0; };
+  function chartStepSeconds() { return Math.ceil(chart.spanMs / 1000 / 720); }
+  A.onChannelChange = () => { chart.setPoints([]); chart.setView(null); span = CM.DEFAULT_SPAN; chart.setSpan(span); loadedFor = ''; lastPush = 0; };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reload = true; });
+  $('zOut').onclick = () => zoom(1);
+  $('zIn').onclick = () => zoom(-1);
+  $('zReset').onclick = resetView;
+  chart.onChange = () => syncChart(S.status);
   chart.start();
 
   function renderChart(st) { syncChart(st); }
 
   // Time left before the broadcast ends while OBS is away.
-  const clock = (sec) => Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   function renderOutage(st) {
     const o = st && st.outage;
     $('outage').hidden = !o;

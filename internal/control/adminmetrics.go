@@ -23,7 +23,9 @@ type streamerUsage struct {
 	Channel     string `json:"channel"`
 	OwnerUserID string `json:"ownerUserId,omitempty"`
 	OwnerName   string `json:"ownerName,omitempty"`
-	Streaming   bool   `json:"streaming"` // a session is running right now
+	// OwnerHasPicture says the owner's profile picture can be shown (/users/{id}/avatar).
+	OwnerHasPicture bool `json:"ownerHasPicture"`
+	Streaming       bool `json:"streaming"` // a session is running right now
 	usage.Totals
 	AvgInKbps  float64    `json:"avgInKbps"`  // average bitrate from OBS while streaming
 	AvgOutKbps float64    `json:"avgOutKbps"` // average bitrate to Twitch while streaming
@@ -84,7 +86,7 @@ func (s *Server) adminMetrics(w http.ResponseWriter, r *http.Request, _ principa
 		sum = usage.Summary{Channels: []usage.ChannelUsage{}, Daily: []usage.Day{}}
 	}
 
-	resp := metricsResponse{Range: rng, To: now, Running: []runningSession{}, Totals: sum.Totals, Daily: sum.Daily, Channels: len(s.channels)}
+	resp := metricsResponse{Range: rng, To: now, Running: []runningSession{}, Totals: sum.Totals, Daily: sum.Daily, Channels: s.reg.Len()}
 	if !from.IsZero() {
 		resp.From = &from
 	}
@@ -97,8 +99,9 @@ func (s *Server) adminMetrics(w http.ResponseWriter, r *http.Request, _ principa
 	}
 
 	rows := map[string]*streamerUsage{}
-	for id, e := range s.channels {
-		rows[id] = &streamerUsage{Channel: id, OwnerUserID: e.OwnerTwitchID, OwnerName: s.ownerName(e.OwnerTwitchID)}
+	pics := s.pictureOwners()
+	for id, e := range s.reg.All() {
+		rows[id] = &streamerUsage{Channel: id, OwnerUserID: e.OwnerTwitchID, OwnerName: s.ownerName(e.OwnerTwitchID), OwnerHasPicture: pics[e.OwnerTwitchID]}
 	}
 	for _, cu := range sum.Channels {
 		if row := rows[cu.Channel]; row != nil {
@@ -106,7 +109,7 @@ func (s *Server) adminMetrics(w http.ResponseWriter, r *http.Request, _ principa
 		}
 	}
 	// Sessions in progress count too: their hours so far, data and fallback time.
-	for id, e := range s.channels {
+	for id, e := range s.reg.All() {
 		st, err := e.Channel.Status()
 		if err != nil || st.Session == nil || st.Session.LiveSince == nil {
 			continue
@@ -162,7 +165,9 @@ func addTotals(t *usage.Totals, o usage.Totals) {
 
 type sessionRow struct {
 	usage.Record
-	OwnerName string `json:"ownerName,omitempty"`
+	OwnerName       string `json:"ownerName,omitempty"`
+	OwnerUserID     string `json:"ownerUserId,omitempty"`
+	OwnerHasPicture bool   `json:"ownerHasPicture"`
 }
 
 // adminSessions lists the most recent finished sessions (newest first).
@@ -173,11 +178,12 @@ func (s *Server) adminSessions(w http.ResponseWriter, r *http.Request, _ princip
 	}
 	channel := r.URL.Query().Get("channel")
 	items := []sessionRow{}
+	pics := s.pictureOwners()
 	if s.usage != nil {
 		for _, rec := range s.usage.Recent(channel, limit) {
 			row := sessionRow{Record: rec}
-			if e, ok := s.channels[rec.Channel]; ok {
-				row.OwnerName = s.ownerName(e.OwnerTwitchID)
+			if e, ok := s.reg.Get(rec.Channel); ok {
+				row.OwnerName, row.OwnerUserID, row.OwnerHasPicture = s.ownerName(e.OwnerTwitchID), e.OwnerTwitchID, pics[e.OwnerTwitchID]
 			}
 			items = append(items, row)
 		}

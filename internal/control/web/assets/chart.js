@@ -7,37 +7,62 @@
 // corner depends only on the two segments next to it. The window's edges only cut
 // the line off (they are not points on it), and the newest part is drawn only once
 // the sample after it has arrived. Together that means nothing already drawn moves.
+//
+// Zoom: a span of time that follows "now" (live), changed with the zoom buttons, or a
+// fixed stretch cropped by dragging on the chart (the picture then stands still).
 (function () {
-  // Windows offered, in seconds. Only those the current stream has lasted are shown,
-  // plus the whole stream.
-  const STEPS = [60, 120, 300, 600, 1800, 3600, 7200, 14400];
   const HALF = 5e5; // 0.5 Mbps
   // Draw this far behind "now": the newest corner is only final once the sample
   // after it is in, and samples arrive about a second apart (plus some jitter).
   const DELAY = 2200;
   const ROUND = 0.3; // how much of each neighbouring segment a corner is rounded over (at most 0.5)
 
+  // The spans the zoom buttons step through, in seconds.
+  const SPANS = [10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 14400, 21600];
+  const DEFAULT_SPAN = 60;
+  const MIN_SPAN = 10;
+  const MAX_SPAN = 21600; // the relay keeps six hours
+
   const M = (LSR.chartMath = {
-    STEPS,
     DELAY,
-    // "5 minutes", "1 hour" for tooltips.
-    words(sec) {
-      const n = sec < 3600 ? sec / 60 : sec / 3600, u = sec < 3600 ? 'minute' : 'hour';
-      return n + ' ' + u + (n === 1 ? '' : 's');
+    SPANS,
+    DEFAULT_SPAN,
+    MIN_SPAN,
+    MAX_SPAN,
+    // The widest view: as far back as the running stream goes (never less than the
+    // default span, so a stream that has only just started does not shrink the view).
+    maxSpan(streamSec) { return Math.min(MAX_SPAN, Math.max(DEFAULT_SPAN, Math.floor(streamSec || 0))); },
+    // The span after one press of zoom out (dir +1) or in (dir -1), within [MIN_SPAN, max].
+    stepSpan(cur, dir, max) {
+      if (dir > 0) {
+        const next = SPANS.find((s) => s > cur);
+        if (next === undefined || next > max) return Math.max(cur, Math.min(max, MAX_SPAN));
+        return next;
+      }
+      let prev = MIN_SPAN;
+      for (const s of SPANS) if (s < cur) prev = s;
+      return Math.max(MIN_SPAN, Math.min(prev, cur));
     },
-    // The window to show: the one chosen (if the stream is long enough), else two
-    // minutes, else the whole stream. null when no stream is running.
-    pickZoom(opts, key) {
-      if (!opts.length) return null;
-      return opts.find((o) => o.key === key) || (key == null && opts.find((o) => o.key === '2m')) || opts[opts.length - 1];
+    // "30 s", "2 min", "1.5 h".
+    spanLabel(sec) {
+      const trim = (n) => String(Math.round(n * 10) / 10);
+      if (sec < 120 && sec % 60 !== 0) return Math.round(sec) + ' s';
+      if (sec < 3600) return trim(sec / 60) + ' min';
+      return trim(sec / 3600) + ' h';
     },
-    labelOf(sec) { return sec < 3600 ? sec / 60 + 'm' : sec / 3600 + 'h'; },
-    // The windows that can be shown for a stream that has run streamSec seconds.
-    zoomOptions(streamSec) {
-      const opts = STEPS.filter((s) => s <= streamSec).map((s) => ({ key: M.labelOf(s), seconds: s, label: M.labelOf(s) }));
-      const last = opts.length ? opts[opts.length - 1].seconds : 0;
-      if (streamSec > last) opts.push({ key: 'stream', seconds: Math.max(30, Math.floor(streamSec)), label: 'Stream' });
-      return opts;
+    // A fixed view around a centre, kept inside [minT, maxT] and as wide as asked when it fits.
+    fitView(centre, spanMs, minT, maxT) {
+      const span = Math.min(spanMs, Math.max(maxT - minT, 1));
+      let t0 = centre - span / 2;
+      if (t0 < minT) t0 = minT;
+      if (t0 + span > maxT) t0 = maxT - span;
+      return { t0, t1: t0 + span };
+    },
+    // The time range of a drag from pixel xa to xb on a plot that maps t0..t1 to left..left+pw.
+    selection(map, xa, xb) {
+      const at = (x) => map.t0 + ((Math.min(Math.max(x, map.left), map.left + map.pw) - map.left) / map.pw) * (map.t1 - map.t0);
+      const a = at(xa), b = at(xb);
+      return { t0: Math.min(a, b), t1: Math.max(a, b) };
     },
     // The top of the scale: the biggest value rounded up to the next 0.5 Mbps (at least 2 Mbps).
     niceMax(maxBps) { return Math.max(4 * HALF, Math.ceil(maxBps / HALF) * HALF); },
@@ -91,23 +116,36 @@
     },
   });
 
+  const PLOT = { left: 34, right: 4, top: 8, bottom: 20 };
+
   LSR.Chart = function Chart(canvas) {
     const self = this;
     self.canvas = canvas;
     self.points = [];
-    self.windowMs = 120000;
-    self.startMs = null; // when set, the window starts there and grows (the whole stream)
-    self.max = 0;        // the scale in use (eases towards the wanted one)
+    self.spanMs = DEFAULT_SPAN * 1000; // the live window
+    self.view = null;  // a fixed stretch {t0, t1} (cropped by dragging, or zoomed away from live)
+    self.max = 0;      // the scale in use (eases towards the wanted one)
     self.running = false;
+    self.onChange = null; // called when the view changes by dragging
     let last = 0;
+    let shown = null;     // the mapping of the last picture: {t0, t1, left, pw}
+    let hold = null;      // while dragging: the picture is held still
+    let drag = null;      // {xa, xb}
 
     self.setPoints = (pts) => { self.points = pts.slice().sort((a, b) => a.t - b.t); };
-    self.setWindow = (sec) => { self.windowMs = sec * 1000; };
-    self.setStart = (ms) => { self.startMs = ms; };
+    self.setSpan = (sec) => { self.spanMs = sec * 1000; };
+    self.setView = (v) => { self.view = v; };
+    // What the chart shows right now, as time: the fixed view, or the live window.
+    self.range = (now) => {
+      if (self.view) return { t0: self.view.t0, t1: self.view.t1 };
+      const t1 = now - DELAY;
+      return { t0: t1 - self.spanMs, t1 };
+    };
+    self.shown = () => shown;
     // A new live sample (about one a second).
     self.push = (t, inBps, outBps) => {
       self.points.push({ t, in: inBps, out: outBps });
-      const keep = self.startMs != null ? self.startMs - 60000 : t - self.windowMs - 60000;
+      const keep = (self.view ? Math.min(self.view.t0, t - self.spanMs) : t - self.spanMs) - 60000;
       let i = 0;
       while (i < self.points.length - 2 && self.points[i + 1].t < keep) i++;
       if (i > 0) self.points.splice(0, i);
@@ -121,6 +159,12 @@
       }
     }
 
+    function clock(ms) {
+      const d = new Date(ms);
+      const p = (n) => String(n).padStart(2, '0');
+      return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+
     self.draw = function draw(now) {
       const cv = self.canvas;
       const dpr = window.devicePixelRatio || 1;
@@ -130,11 +174,12 @@
       const g = cv.getContext('2d');
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, W, H);
-      const left = 34, right = 4, top = 8, bottom = 20;
+      const { left, right, top, bottom } = PLOT;
       const pw = W - left - right, ph = H - top - bottom;
-      const tr = now - DELAY;
-      const windowMs = self.startMs != null ? Math.max(30000, tr - self.startMs) : self.windowMs;
-      const t0 = tr - windowMs;
+      // While dragging, the picture stands still.
+      const r = hold || self.range(now);
+      const t0 = r.t0, tr = r.t1, windowMs = tr - t0;
+      shown = { t0, t1: tr, left, pw };
 
       // The scale follows the biggest value in view.
       let top2 = Math.max(M.valueAt(self.points, 'in', t0), M.valueAt(self.points, 'out', t0), M.valueAt(self.points, 'in', tr), M.valueAt(self.points, 'out', tr));
@@ -162,7 +207,7 @@
         const y = Math.round(Y(v)) + 0.5;
         g.beginPath(); g.moveTo(left, y); g.lineTo(left + pw, y); g.stroke();
       }
-      const draw = (key, color, fill) => {
+      const line = (key, color, fill) => {
         const cmds = M.outline(self.points, key, t0, tr);
         if (!cmds.length) return;
         if (fill && cmds.length > 1) {
@@ -175,8 +220,17 @@
         g.beginPath(); trace(g, cmds, X, Y);
         g.strokeStyle = color; g.lineWidth = 2.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke();
       };
-      draw('out', '#6cc4f5', 'rgba(108, 196, 245, 0.16)');
-      draw('in', '#9146ff', null);
+      line('out', '#6cc4f5', 'rgba(108, 196, 245, 0.16)');
+      line('in', '#9146ff', null);
+      // The stretch being selected.
+      if (drag && Math.abs(drag.xb - drag.xa) > 1) {
+        const xa = Math.min(drag.xa, drag.xb), xb = Math.max(drag.xa, drag.xb);
+        g.fillStyle = 'rgba(145, 70, 255, 0.18)';
+        g.fillRect(xa, top, xb - xa, ph);
+        g.strokeStyle = 'rgba(169, 112, 255, 0.9)';
+        g.lineWidth = 1;
+        g.beginPath(); g.moveTo(xa + 0.5, top); g.lineTo(xa + 0.5, top + ph); g.moveTo(xb - 0.5, top); g.lineTo(xb - 0.5, top + ph); g.stroke();
+      }
       g.restore();
 
       // Labels and ticks outside the rounded area.
@@ -193,11 +247,50 @@
       g.fillText('0', left - 7, Y(0) - 1);
       g.textBaseline = 'alphabetic';
       g.textAlign = 'left';
-      const sec = windowMs / 1000;
-      g.fillText('-' + (sec >= 3600 ? (sec / 3600).toFixed(sec % 3600 ? 1 : 0) + ' h' : sec >= 60 ? Math.round(sec / 60) + ' min' : Math.round(sec) + ' s'), left, H - 4);
+      const fixed = !!(self.view || hold);
+      g.fillText(fixed ? clock(t0) : '-' + M.spanLabel(windowMs / 1000), left, H - 4);
       g.textAlign = 'right';
-      g.fillText('now', left + pw, H - 4);
+      g.fillText(fixed ? clock(tr) : 'now', left + pw, H - 4);
     };
+
+    // ------------------------------------------------------------- dragging --
+    // Dragging across the chart crops it to that stretch of time. The picture stops
+    // moving as soon as the button goes down, and stays on the stretch afterwards
+    // (until the view is reset).
+    const cvX = (e) => e.clientX - self.canvas.getBoundingClientRect().left;
+    function onDown(e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      const x = cvX(e);
+      if (!shown || x < PLOT.left || x > PLOT.left + shown.pw) return;
+      hold = { t0: shown.t0, t1: shown.t1 };
+      drag = { xa: x, xb: x };
+      try { self.canvas.setPointerCapture(e.pointerId); } catch { /* no pointer to capture */ }
+      e.preventDefault();
+    }
+    function onMove(e) { if (drag) drag.xb = cvX(e); }
+    function end(commit) {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      const base = hold;
+      hold = null;
+      if (!commit || Math.abs(d.xb - d.xa) < 8 || !base || !shown) return; // a click, or cancelled: carry on as before
+      const sel = M.selection({ t0: base.t0, t1: base.t1, left: shown.left, pw: shown.pw }, d.xa, d.xb);
+      const centre = (sel.t0 + sel.t1) / 2;
+      const span = Math.max(sel.t1 - sel.t0, MIN_SPAN * 500); // at least five seconds
+      self.view = M.fitView(centre, span, base.t0, base.t1);
+      if (self.onChange) self.onChange(self.view);
+    }
+    function onUp() { end(true); }
+    function onCancel() { end(false); }
+    if (canvas.addEventListener) {
+      canvas.addEventListener('pointerdown', onDown);
+      canvas.addEventListener('pointermove', onMove);
+      canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('pointercancel', onCancel);
+      canvas.addEventListener('keydown', (e) => { if (e.key === 'Escape') onCancel(); });
+    }
+    self.dragging = () => !!drag;
 
     // Animation: about 30 frames a second, only while the chart can be seen.
     function loop() {

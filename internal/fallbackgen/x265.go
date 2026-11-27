@@ -14,6 +14,14 @@ import (
 // the reference's. (Compatibility is then verified on what x265 actually wrote,
 // see compatible.)
 func x265Params(sps *media.HEVCSPS, pps *media.HEVCPPS) string {
+	p := []string{"keyint=1", "min-keyint=1", "rc-lookahead=0", "frame-threads=1"}
+	return strings.Join(append(p, x265Base(sps, pps)...), ":")
+}
+
+// x265Base is the part of the parameters that follows the reference stream and
+// does not depend on whether a single picture or a video is encoded: coding
+// tools, one slice per picture, no B-frames, no scene cuts.
+func x265Base(sps *media.HEVCSPS, pps *media.HEVCPPS) []string {
 	b := func(v bool) int {
 		if v {
 			return 1
@@ -22,8 +30,8 @@ func x265Params(sps *media.HEVCSPS, pps *media.HEVCPPS) string {
 	}
 	ctu := 1 << sps.Log2CtbSize
 	p := []string{
-		"keyint=1", "min-keyint=1", "scenecut=0", "rc-lookahead=0", "bframes=0", "open-gop=0",
-		"frame-threads=1", "wpp=0", "slices=1", "repeat-headers=1", "aud=0", "info=0", "hrd=0",
+		"scenecut=0", "bframes=0", "open-gop=0",
+		"wpp=0", "slices=1", "repeat-headers=1", "aud=0", "info=0", "hrd=0",
 		"profile=main", "range=limited", "colorprim=bt709", "transfer=bt709", "colormatrix=bt709",
 		fmt.Sprintf("ctu=%d", ctu),
 		fmt.Sprintf("min-cu-size=%d", 1<<sps.Log2MinCb),
@@ -56,9 +64,10 @@ func x265Params(sps *media.HEVCSPS, pps *media.HEVCPPS) string {
 	case pps.DeblockDisabled:
 		p = append(p, "deblock=0", "no-deblock=1")
 	case pps.TcOffsetDiv2 != 0 || pps.BetaOffsetDiv2 != 0:
-		p = append(p, fmt.Sprintf("deblock=%d:%d", pps.TcOffsetDiv2, pps.BetaOffsetDiv2))
+		// A comma: a colon would end the parameter (the list is colon separated).
+		p = append(p, fmt.Sprintf("deblock=%d,%d", pps.TcOffsetDiv2, pps.BetaOffsetDiv2))
 	}
-	return strings.Join(p, ":")
+	return p
 }
 
 // checkSupported rejects reference streams the generator cannot reproduce.
@@ -92,6 +101,7 @@ func compatible(ref *media.HEVCSPS, refPPS *media.HEVCPPS, got *media.HEVCSPS, g
 			diffs = append(diffs, fmt.Sprintf("%s (reference %v, encoder %v)", name, a, b))
 		}
 	}
+	cmp("pps_pic_parameter_set_id", refPPS.ID, gotPPS.ID)
 	cmp("chroma_format_idc", ref.ChromaFormatIdc, got.ChromaFormatIdc)
 	cmp("pic_width_in_luma_samples", ref.Width, got.Width)
 	cmp("pic_height_in_luma_samples", ref.Height, got.Height)

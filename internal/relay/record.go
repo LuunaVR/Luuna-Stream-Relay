@@ -25,9 +25,11 @@ import (
 // waiting if the writer falls behind.
 
 const (
-	// MaxRecordSeconds is the longest accepted recording.
-	MaxRecordSeconds = 120
-	defaultMinClip   = 15 // seconds: the plan asks for a clip of 15 s or longer
+	// MaxRecordSeconds is the longest accepted recording; any whole number of seconds from
+	// the minimum up to it is accepted. A recording ends at the first keyframe at or after the
+	// length asked for, so it can run a little longer.
+	MaxRecordSeconds = 60
+	defaultMinClip   = 1 // seconds
 	recQueueLen      = 8192
 	defaultMaxClip   = 256 << 20
 	clipFileName     = "fallback.flv"
@@ -70,6 +72,14 @@ type FallbackStatus struct {
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Bytes      int    `json:"bytes,omitempty"`
 	Source     string `json:"source,omitempty"` // "recorded" or "file"
+	// A picture and a video that were uploaded are kept whichever fallback is in use.
+	SavedImage bool `json:"savedImage,omitempty"`
+	SavedVideo bool `json:"savedVideo,omitempty"`
+	// ReadyBlack, ReadyImage and ReadyVideo say a prepared clip is kept and fits the encoder settings:
+	// it can be switched to at once.
+	ReadyBlack bool `json:"readyBlack,omitempty"`
+	ReadyImage bool `json:"readyImage,omitempty"`
+	ReadyVideo bool `json:"readyVideo,omitempty"`
 }
 
 type recMsg struct {
@@ -364,6 +374,11 @@ func (c *Channel) onRecordResult(res recResult, now time.Time) {
 	res.clip.Source = "recorded"
 	writeClipSource(c.cfg.ClipDir, "recorded")
 	c.clip = res.clip
+	c.endClipPreview()
+	removePreviewFile(c.cfg.ClipDir, "recorded")
+	if cb := c.cfg.ClipReady; cb != nil && c.cfg.ClipDir != "" {
+		go cb(c.cfg.ClipDir, "recorded")
+	}
 	t := now
 	c.recLast.SavedAt = &t
 	c.event(now, "fallback clip recorded and installed (%.1f s)", float64(res.clip.Duration)/1000)
@@ -382,10 +397,12 @@ func (c *Channel) recordingStatus(now time.Time) RecordingStatus {
 }
 
 func (c *Channel) fallbackStatus() FallbackStatus {
-	if c.clip == nil {
-		return FallbackStatus{}
+	st := FallbackStatus{SavedImage: c.savedUpload(GenImage), SavedVideo: c.savedUpload(GenVideo),
+		ReadyBlack: c.preparedReady(GenBlack), ReadyImage: c.preparedReady(GenImage), ReadyVideo: c.preparedReady(GenVideo)}
+	if c.clip != nil {
+		st.Loaded, st.DurationMs, st.Bytes, st.Source = true, c.clip.Duration, c.clip.Bytes, c.clip.Source
 	}
-	return FallbackStatus{Loaded: true, DurationMs: c.clip.Duration, Bytes: c.clip.Bytes, Source: c.clip.Source}
+	return st
 }
 
 // LoadClipFile loads and validates a clip file from disk.

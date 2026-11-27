@@ -31,28 +31,82 @@
   };
   const sizeText = (bytes) => { const s = size(bytes); return s.v + ' ' + s.u; };
 
-  // -------------------------------------------------------------- channels --
+  // A streamer's name with their profile picture, like the Users table.
+  function who(userId, hasPicture, name) {
+    const avatar = h('span', { class: 'avatar' });
+    LSR.setAvatar(avatar, hasPicture && userId ? '/api/v1/users/' + userId + '/avatar' : '', name || '?');
+    return h('span', { class: 'swho' }, avatar, h('span', { text: name }));
+  }
+
+  // ------------------------------------------------------- current sessions --
+  // The streams running now (the channels that are not idle), refreshed every few seconds.
   async function loadChannels() {
     const r = await api('GET', '/api/v1/admin/channels');
     if (!r.ok) { $('admChannels').replaceChildren(h('tr', {}, h('td', { colspan: '7', class: 'muted', text: LSR.errorText(r) }))); return; }
-    $('admChannels').replaceChildren(...r.data.items.map((c) => {
-      const live = c.output !== 'idle' && c.output !== 'unavailable';
+    const running = r.data.items.filter((c) => c.output !== 'idle' && c.output !== 'unavailable');
+    $('admChannels').replaceChildren(...(running.length ? running.map((c) => {
+      const name = c.ownerName || c.ownerUserId || c.id;
       return h('tr', {},
-        h('td', { text: c.id }),
-        h('td', { text: c.ownerName || c.ownerUserId || 'None' }),
+        h('td', {}, who(c.ownerUserId, c.ownerHasPicture, name)),
         h('td', { text: MODE[c.mode] || c.mode }),
-        h('td', {}, h('span', { class: 'badge ' + (live ? 'ok' : ''), text: c.output === 'idle' ? 'Waiting...' : c.source === 'fallback' ? 'Fallback' : c.output === 'live' ? 'Live' : c.output })),
+        h('td', {}, h('span', { class: 'badge ' + (c.source === 'fallback' ? 'info' : 'ok'), text: c.source === 'fallback' ? 'Fallback' : c.output === 'live' ? 'Live' : c.output.charAt(0).toUpperCase() + c.output.slice(1) })),
+        h('td', { class: 'num', text: c.liveSince ? span((Date.now() - Date.parse(c.liveSince)) / 1000) : '-' }),
         h('td', { class: 'num', text: c.inputConnected ? bps(c.inputBitrateBps) : '-' }),
-        h('td', { class: 'num', text: live ? bps(c.outputBitrateBps) : '-' }),
-        h('td', {}, live ? h('button', { class: 'btn small danger', type: 'button', text: 'Stop Stream', tip: 'Ends their stream now, for example when they cannot reach the dashboard themselves', onclick: async () => {
-          const ok = await LSR.confirm({ title: 'Stop ' + c.id + '?', body: 'Ends their stream right now', yes: 'Stop Stream', tone: 'danger' });
+        h('td', { class: 'num', text: bps(c.outputBitrateBps) }),
+        h('td', {}, h('button', { class: 'btn small danger', type: 'button', text: 'Stop Stream', tip: 'Ends their stream now, for example when they cannot reach the dashboard themselves', onclick: async () => {
+          const ok = await LSR.confirm({ title: 'Stop ' + name + '?', body: 'Ends their stream right now', yes: 'Stop Stream', tone: 'danger' });
           if (!ok) return;
           const d = await api('DELETE', '/api/v1/channels/' + encodeURIComponent(c.id) + '/output');
-          LSR.toast(d.ok ? 'Stopped ' + c.id : LSR.errorText(d), !d.ok);
+          LSR.toast(d.ok ? 'Stopped ' + name : LSR.errorText(d), !d.ok);
           loadChannels();
           loadMetrics();
-        } }) : null));
-    }));
+        } })));
+    }) : [h('tr', {}, h('td', { colspan: '7', class: 'muted', text: 'Nothing is streaming right now' }))]));
+  }
+
+  // ---------------------------------------------------------- access requests --
+  const STATUS = { pending: 'Waiting', approved: 'Approved', denied: 'Declined', revoked: 'Removed' };
+
+  async function decide(row, what, title, body, yes, tone) {
+    if (title) {
+      const ok = await LSR.confirm({ title, body, yes, tone });
+      if (!ok) return;
+    }
+    const d = await api('POST', '/api/v1/admin/access/' + row.userId + '/' + what);
+    LSR.toast(d.ok ? { approve: 'Approved', deny: 'Declined', revoke: 'Access removed' }[what] : LSR.errorText(d), !d.ok);
+    loadAccess();
+    loadUsers();
+    loadChannels();
+  }
+
+  async function loadAccess() {
+    const r = await api('GET', '/api/v1/admin/access');
+    const card = $('admAccCard');
+    if (!r.ok || !r.data.enabled) { card.hidden = true; return; }
+    card.hidden = false;
+    S.me.pendingAccess = r.data.waiting;
+    if (A.renderAccount) A.renderAccount();
+    const items = r.data.items;
+    $('admAccess').replaceChildren(...(items.length ? items.map((p) => {
+      const name = p.displayName || p.login || 'User ' + p.userId;
+      const who2 = who(p.userId, p.hasPicture, name);
+      const actions = [];
+      if (p.status === 'pending') {
+        actions.push(h('button', { class: 'btn small primary', type: 'button', text: 'Approve', tip: 'Makes their channel, and they can carry on', onclick: () => decide(p, 'approve') }));
+        actions.push(h('button', { class: 'btn small ghost', type: 'button', text: 'Decline', tip: 'They can ask again after a day', onclick: () => decide(p, 'deny', 'Decline ' + name + '?', 'They are told, and can ask again after a day', 'Decline', 'danger') }));
+      } else if (p.status === 'approved') {
+        actions.push(h('button', { class: 'btn small ghost', type: 'button', text: 'Remove Access', tip: 'Stops their stream, signs them out and switches their channel off', onclick: () => decide(p, 'revoke', 'Remove access for ' + name + '?', 'Their stream stops and they are signed out. Approving them again brings their channel back', 'Remove Access', 'danger') }));
+      } else {
+        actions.push(h('button', { class: 'btn small ghost', type: 'button', text: 'Approve', tip: 'Gives them access again', onclick: () => decide(p, 'approve') }));
+      }
+      const current = p.termsVersion === r.data.termsVersion;
+      return h('tr', {},
+        h('td', {}, who2, p.login && p.login !== name.toLowerCase() ? h('span', { class: 'muted', text: '  ' + p.login }) : null),
+        h('td', {}, h('span', { class: 'badge ' + (p.status === 'approved' ? 'ok' : p.status === 'pending' ? 'info' : ''), text: STATUS[p.status] || p.status })),
+        h('td', { text: p.requestedAt ? when(p.requestedAt) : '-' }),
+        h('td', { text: p.termsVersion ? p.termsVersion + (current ? '' : ' (older)') : '-', tip: p.termsAcceptedAt ? 'Accepted ' + when(p.termsAcceptedAt) : '' }),
+        h('td', {}, h('div', { class: 'btnrow' }, ...actions)));
+    }) : [h('tr', {}, h('td', { colspan: '5', class: 'muted', text: 'Nobody has asked for access' }))]));
   }
 
   // ----------------------------------------------------------------- users --
@@ -97,7 +151,7 @@
     setText('aFallback', hours(t.fallbackSeconds));
 
     $('admStreamers').replaceChildren(...(m.streamers.length ? m.streamers.map((s) => h('tr', {},
-      h('td', {}, h('span', { class: 'dot ' + (s.streaming ? 'ok' : 'off'), tip: s.streaming ? 'Streaming now' : 'Not streaming' }), ' ', s.ownerName || s.ownerUserId || s.channel),
+      h('td', {}, who(s.ownerUserId, s.ownerHasPicture, s.ownerName || s.ownerUserId || s.channel), ' ', h('span', { class: 'dot ' + (s.streaming ? 'ok' : 'off'), tip: s.streaming ? 'Streaming now' : 'Not streaming' })),
       h('td', { class: 'num', text: s.liveSeconds ? hours(s.liveSeconds) + ' h' : '-' }),
       h('td', { class: 'num', text: String(s.sessions) }),
       h('td', { class: 'num', text: s.longestSeconds ? span(s.longestSeconds) : '-' }),
@@ -134,7 +188,7 @@
     if (!r.ok) return;
     $('admSessions').replaceChildren(...(r.data.items.length ? r.data.items.map((s) => h('tr', {},
       h('td', { text: when(s.ended) }),
-      h('td', { text: s.ownerName || s.channel }),
+      h('td', {}, who(s.ownerUserId, s.ownerHasPicture, s.ownerName || s.channel)),
       h('td', { text: MODE[s.mode] || s.mode }),
       h('td', { class: 'num', text: s.liveSeconds ? span(s.liveSeconds) : 'Never live' }),
       h('td', { class: 'num', text: s.outBytes ? sizeText(s.outBytes) : '-' }),
@@ -152,7 +206,7 @@
     $('logList').replaceChildren(...(r.data.items.length ? r.data.items.map((e) => h('li', {},
       h('time', { text: LSR.fmtClock(e.time) }),
       h('span', { class: 'lv ' + e.level, text: e.level === 'WARN' ? 'Warn' : e.level.charAt(0) + e.level.slice(1).toLowerCase() }),
-      h('span', {}, e.message, e.attrs ? h('span', { class: 'at', text: Object.entries(e.attrs).map(([k, v]) => k + '=' + v).join('  ') }) : null))) : [h('li', { class: 'muted', text: 'Nothing matches' })]));
+      h('span', {}, LSR.cap(e.message), e.attrs ? h('span', { class: 'at', text: Object.entries(e.attrs).map(([k, v]) => k + '=' + v).join('  ') }) : null))) : [h('li', { class: 'muted', text: 'Nothing matches' })]));
   }
 
   // ------------------------------------------------------------------ tab --
@@ -185,12 +239,13 @@
     $('sysRows').replaceChildren(...rows);
   }
 
-  function refreshAll() { loadChannels(); loadUsers(); loadMetrics(); loadSessions(); loadLogs(); }
+  function refreshAll() { loadAccess(); loadChannels(); loadUsers(); loadMetrics(); loadSessions(); loadLogs(); }
   function onTimer() {
     if (S.tab !== 'admin') { clearInterval(timer); return; }
     if (document.hidden) return;
     tick++;
     loadChannels();                   // every 3 s: who is live
+    loadAccess();                     // and who is waiting to be let in
     if (tick % 2 === 0) loadLogs();   // every 6 s
     if (tick % 4 === 0) { loadMetrics(); loadSessions(); } // every 12 s
   }

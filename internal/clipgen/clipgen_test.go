@@ -2,11 +2,15 @@ package clipgen
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,4 +228,109 @@ func testTarget() publish.Target {
 	// A local test sink address: the development lock allows it, and nothing is
 	// listening, so the session only has to start (the gate is what is tested).
 	return publish.Target{ServerURL: "rtmp://127.0.0.1:1/app", Key: "synthetic-test-key", Mode: publish.ModeLocal}
+}
+
+// testVideo has FFmpeg make a small moving test video (an MP4) for the upload.
+func testVideo(t *testing.T, seconds int) []byte {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "v.mp4")
+	args := []string{"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=320x180:rate=30:duration=%d", seconds),
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", out}
+	if b, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+		t.Skipf("cannot make a test video: %v %s", err, strings.TrimSpace(string(b)))
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestAnUploadedVideoBecomesTheFallbackThroughTheRelay runs the upload path with
+// the real generator against a real OBS capture: the relay learns the encoder
+// settings, a video is checked and prepared in the background, saved for later,
+// installed as the fallback, and the real compatibility gate accepts it against
+// the live stream.
+func TestAnUploadedVideoBecomesTheFallbackThroughTheRelay(t *testing.T) {
+	need(t)
+	dir := filepath.Join(t.TempDir(), "clips")
+	tmp := filepath.Join(t.TempDir(), "tmp")
+	gen := New("")
+	gen.TempDir = tmp
+	ch := relay.NewChannel("vid", relay.Config{ClipDir: dir, MinClipSeconds: 1, Generator: gen, PadKbps: 3000, AutoBlackDelay: time.Hour})
+	defer ch.Close()
+	h := feedOBS(t, ch, 6)
+	defer h.Close()
+	waitFor(t, "the relay to learn the encoder settings", 30*time.Second, func() bool { return gauge(ch).Available })
+
+	// What is wrong with a file is said, and nothing is started.
+	err := ch.StartGeneration(relay.GenVideo, []byte("this is not a video file at all"))
+	if !errors.Is(err, relay.ErrGenerationBadRequest) || !strings.Contains(relay.BadRequestReason(err), "not a supported video") {
+		t.Fatalf("a bad file: %v", err)
+	}
+	if err := ch.StartGeneration(relay.GenVideo, testVideo(t, 3)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the video to be prepared", 120*time.Second, func() bool {
+		st, err := ch.Status()
+		return err == nil && st.Generation.State == relay.GenIdle && (st.Fallback.Source == "video" || st.Generation.Error != "")
+	})
+	st, _ := ch.Status()
+	if st.Generation.Error != "" || st.Fallback.Source != "video" || !st.Fallback.Loaded {
+		t.Fatalf("after the upload: %+v %+v", st.Fallback, st.Generation)
+	}
+	if st.Fallback.DurationMs < 3900 || st.Fallback.DurationMs > 4100 {
+		t.Fatalf("clip is %d ms, want 4000 (two keyframe intervals)", st.Fallback.DurationMs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "fallback-video.bin")); err != nil {
+		t.Fatalf("the upload was not kept for later preparation: %v", err)
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Fatalf("temporary files were left behind: %v", left)
+	}
+	clip, err := relay.LoadSavedClip(dir, relay.DefaultClipLimits)
+	if err != nil || clip.Source != "video" {
+		t.Fatalf("saved clip: %v %+v", err, clip)
+	}
+	if err := ch.Start(testTarget()); err != nil {
+		t.Fatalf("starting with the video as fallback: %v", err)
+	}
+	if err := ch.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func gauge(ch *relay.Channel) relay.GenerationStatus {
+	st, err := ch.Status()
+	if err != nil {
+		return relay.GenerationStatus{}
+	}
+	return st.Generation
+}
+
+// One video at a time on the whole host: another is turned away with a message.
+func TestOnlyOneVideoIsPreparedAtATimeOnTheHost(t *testing.T) {
+	need(t)
+	g := New("")
+	o := g.NewObserver()
+	f, _ := os.Open(capturePath)
+	defer f.Close()
+	fr, _ := media.NewFLVReader(f)
+	for {
+		tag, err := fr.ReadTag()
+		if err != nil || tag.Timestamp > 6000 {
+			break
+		}
+		o.Add(tag.Type, int64(tag.Timestamp), tag.Body)
+	}
+	ref, _, err := o.Reference()
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoSlot.Lock()
+	_, err = g.Generate(t.Context(), ref, relay.GenVideo, []byte("x"), 0)
+	videoSlot.Unlock()
+	if !errors.Is(err, errVideoBusy) {
+		t.Fatalf("a second video while one is being prepared: %v", err)
+	}
 }

@@ -89,6 +89,12 @@ func (f *fakeGen) CheckImage(data []byte) error {
 	}
 	return nil
 }
+func (f *fakeGen) CheckVideo(data []byte) error {
+	if !bytes.HasPrefix(data, []byte("VID")) {
+		return errors.New("This is not a supported video file")
+	}
+	return nil
+}
 func (f *fakeGen) ReferenceKey(ref any) string { s, _ := ref.(string); return s }
 func (f *fakeGen) MarshalReference(ref any) ([]byte, error) {
 	s, _ := ref.(string)
@@ -428,4 +434,320 @@ func TestPaddingFollowsTheMeasuredBitrateUnlessConfigured(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestAVideoFallbackIsPreparedSavedAndPreparedAgainForNewSettings(t *testing.T) {
+	t.Parallel()
+	f := &fakeGen{refName: "settings-A"}
+	h, dir := genHarness(t, f)
+	feed := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" })
+
+	// What is wrong with an upload is said in the error.
+	err := h.ch.StartGeneration(GenVideo, []byte("not a video"))
+	if !errors.Is(err, ErrGenerationBadRequest) || BadRequestReason(err) != "This is not a supported video file" {
+		t.Fatalf("a bad video: %v (%q)", err, BadRequestReason(err))
+	}
+
+	if err := h.ch.StartGeneration(GenVideo, []byte("VID-holiday")); err != nil {
+		t.Fatal(err)
+	}
+	st := waitGen(h, "the video", func(s Status) bool { return s.Fallback.Source == "video" && s.Generation.State == GenIdle })
+	if st.Generation.Error != "" {
+		t.Fatalf("error: %q", st.Generation.Error)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, videoFileName)); string(b) != "VID-holiday" {
+		t.Fatalf("the upload was not saved: %q", b)
+	}
+	before := len(f.kindList())
+
+	// OBS comes back with other encoder settings: the video is prepared again from
+	// the saved copy.
+	feed.disconnect()
+	f.mu.Lock()
+	f.refName = "settings-B"
+	f.mu.Unlock()
+	startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	waitGen(h, "the second preparation", func(s Status) bool { return len(f.kindList()) > before && s.Generation.State == GenIdle })
+	kinds := f.kindList()
+	f.mu.Lock()
+	last := string(f.images[len(f.images)-1])
+	f.mu.Unlock()
+	if kinds[len(kinds)-1] != GenVideo || last != "VID-holiday" {
+		t.Fatalf("regenerated %v from %q", kinds, last)
+	}
+
+	// After a restart the saved video clip is the fallback, with its source.
+	h.ch.Close()
+	ch2 := NewChannel("restarted", Config{ClipDir: dir, MinClipSeconds: 1, Generator: &fakeGen{t: t, opts: testOptions(1, 1)}, AutoBlackDelay: time.Hour})
+	defer ch2.Close()
+	if s, _ := ch2.Status(); !s.Fallback.Loaded || s.Fallback.Source != "video" {
+		t.Fatalf("the saved video did not come back: %+v", s.Fallback)
+	}
+
+	// A black screen takes its place, but the uploaded video stays saved.
+	if err := ch2.StartGeneration(GenBlack, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitSource := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if s, _ := ch2.Status(); s.Fallback.Source == want && s.Generation.State == GenIdle {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		s, _ := ch2.Status()
+		t.Fatalf("waiting for %s: %+v", want, s.Fallback)
+	}
+	waitSource("black")
+	if s, _ := ch2.Status(); !s.Fallback.SavedVideo || s.Fallback.SavedImage {
+		t.Fatalf("the saved video was not kept (or an image appeared): %+v", s.Fallback)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, videoFileName)); string(b) != "VID-holiday" {
+		t.Fatalf("the saved video changed: %q", b)
+	}
+
+	// Choosing the video again needs no new upload: it is made from the saved copy.
+	if err := ch2.StartGeneration(GenImage, nil); !errors.Is(err, ErrGenerationNoSaved) {
+		t.Fatalf("an image nobody uploaded: %v", err)
+	}
+	if err := ch2.StartGeneration(GenVideo, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitSource("video")
+
+	// Deleting the saved video deletes the upload, and the clip made from it.
+	if err := ch2.DeleteFallback(GenVideo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, videoFileName)); !os.IsNotExist(err) {
+		t.Fatalf("the deleted video's upload is still saved: %v", err)
+	}
+	if s, _ := ch2.Status(); s.Fallback.SavedVideo || s.Fallback.Source == "video" {
+		t.Fatalf("after deleting the video: %+v", s.Fallback)
+	}
+	waitSource("black") // the black screen takes over from the deleted video
+	if err := ch2.StartGeneration(GenVideo, nil); !errors.Is(err, ErrGenerationNoSaved) {
+		t.Fatalf("a deleted video: %v", err)
+	}
+}
+
+func TestSavedUploadsStayWhateverFallbackIsInUse(t *testing.T) {
+	t.Parallel()
+	f := &fakeGen{refName: "settings-A"}
+	h, dir := genHarness(t, f)
+	startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" })
+	for _, c := range []struct {
+		kind GenKind
+		body string
+	}{{GenImage, "IMG-one"}, {GenVideo, "VID-one"}} {
+		if err := h.ch.StartGeneration(c.kind, []byte(c.body)); err != nil {
+			t.Fatal(err)
+		}
+		waitGen(h, string(c.kind), func(s Status) bool { return s.Fallback.Source == string(c.kind) && s.Generation.State == GenIdle })
+	}
+	st, _ := h.ch.Status()
+	if !st.Fallback.SavedImage || !st.Fallback.SavedVideo {
+		t.Fatalf("both uploads should be kept: %+v", st.Fallback)
+	}
+	// Deleting the picture while the video is in use leaves the video alone.
+	if err := h.ch.DeleteFallback(GenImage); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = h.ch.Status()
+	if st.Fallback.SavedImage || !st.Fallback.SavedVideo || st.Fallback.Source != "video" {
+		t.Fatalf("after deleting the picture: %+v", st.Fallback)
+	}
+	// Dropping the clip in use keeps the upload: only the black screen takes over.
+	if err := h.ch.DeleteFallback(""); err != nil {
+		t.Fatal(err)
+	}
+	st = waitGen(h, "the black screen again", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
+	if !st.Fallback.SavedVideo {
+		t.Fatalf("the video upload went with the clip: %+v", st.Fallback)
+	}
+	if _, err := os.Stat(filepath.Join(dir, videoFileName)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A prepared picture or video is kept: choosing it again after something else was in use loads it
+// at once instead of preparing it again (a long video takes many minutes). It is prepared again
+// only when the encoder settings or the upload changed.
+func TestAPreparedVideoIsNotPreparedAgainWhenChosenAgain(t *testing.T) {
+	t.Parallel()
+	f := &fakeGen{refName: "settings-A"}
+	h, dir := genHarness(t, f)
+	feed := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" })
+	generated := func() int { return len(f.kindList()) }
+	onVideo := func() Status {
+		return waitGen(h, "the video", func(s Status) bool { return s.Fallback.Source == "video" && s.Generation.State == GenIdle })
+	}
+
+	if err := h.ch.StartGeneration(GenVideo, []byte("VID-one")); err != nil {
+		t.Fatal(err)
+	}
+	onVideo()
+	afterUpload := generated()
+	if _, err := os.Stat(filepath.Join(dir, "prepared-video.flv")); err != nil {
+		t.Fatalf("the prepared clip was not kept: %v", err)
+	}
+
+	// Black screen, then the video again: no new preparation.
+	if err := h.ch.StartGeneration(GenBlack, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitGen(h, "black", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
+	blackDone := generated()
+	if err := h.ch.StartGeneration(GenVideo, nil); err != nil {
+		t.Fatal(err)
+	}
+	onVideo()
+	if generated() != blackDone {
+		t.Fatalf("the video was prepared again: %d generator calls after the black screen, %d now", blackDone, generated())
+	}
+	if blackDone != afterUpload {
+		t.Fatalf("the black screen was prepared again: %d calls after the upload, %d after the black screen", afterUpload, blackDone)
+	}
+
+	// Other encoder settings: the kept clip no longer fits, so it is prepared again.
+	feed.disconnect()
+	f.mu.Lock()
+	f.refName = "settings-B"
+	f.mu.Unlock()
+	feed2 := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	defer feed2.disconnect()
+	waitGen(h, "the second preparation", func(s Status) bool { return generated() > blackDone && s.Generation.State == GenIdle })
+	if k := f.kindList(); k[len(k)-1] != GenVideo {
+		t.Fatalf("regenerated %v", k)
+	}
+
+	// A new upload replaces the kept clip, and deleting the video removes it.
+	if err := h.ch.StartGeneration(GenVideo, []byte("VID-two")); err != nil {
+		t.Fatal(err)
+	}
+	waitGen(h, "the second upload", func(s Status) bool { return s.Fallback.Source == "video" && s.Generation.State == GenIdle })
+	if err := h.ch.DeleteFallback(GenVideo); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"prepared-video.flv", "prepared-video.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s survived deleting the video: %v", name, err)
+		}
+	}
+	waitGen(h, "the black screen after the delete", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
+}
+
+// An upload is prepared and kept, and the fallback in use does not change until the streamer
+// switches to it, which then takes no preparing.
+func TestAnUploadIsPreparedWithoutSwitchingAndSwitchingToItIsInstant(t *testing.T) {
+	t.Parallel()
+	f := &fakeGen{refName: "settings-A"}
+	h, dir := genHarness(t, f)
+	feed := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	defer feed.disconnect()
+	st := waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
+	if st.Fallback.ReadyVideo || !st.Fallback.ReadyBlack {
+		t.Fatalf("before the upload: %+v", st.Fallback)
+	}
+
+	if err := h.ch.PrepareGeneration(GenVideo, []byte("VID-trip")); err != nil {
+		t.Fatal(err)
+	}
+	st = waitGen(h, "the video to be ready", func(s Status) bool { return s.Fallback.ReadyVideo && s.Generation.State == GenIdle })
+	if st.Fallback.Source != "black" || !st.Fallback.SavedVideo {
+		t.Fatalf("an upload switched the fallback, or was not kept: %+v", st.Fallback)
+	}
+	if err := h.ch.PrepareGeneration(GenBlack, []byte("x")); err == nil {
+		t.Fatal("a black screen can be prepared with an upload")
+	}
+	before := len(f.kindList())
+
+	// Switching to it loads the kept clip: the generator is not called, and the status says so.
+	if err := h.ch.StartGeneration(GenVideo, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := h.ch.Status(); s.Generation.State == GenWorking && !s.Generation.Cached {
+		t.Fatalf("a kept clip is being prepared again: %+v", s.Generation)
+	}
+	waitGen(h, "the video in use", func(s Status) bool { return s.Fallback.Source == "video" && s.Generation.State == GenIdle })
+	if len(f.kindList()) != before {
+		t.Fatalf("the generator was called for a kept clip: %v", f.kindList())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "prepared-black.flv")); err != nil {
+		t.Fatalf("the black screen is not kept: %v", err)
+	}
+}
+
+// When a clip is prepared the preview maker is told, a missing preview of the clip in use is asked
+// for, and deleting the upload takes its kept preview away.
+func TestThePreviewMakerIsToldWhenAClipIsPrepared(t *testing.T) {
+	t.Parallel()
+	f := &fakeGen{refName: "settings-A"}
+	f.t = t
+	f.opts = testOptions(1, 1)
+	f.learnAt = 20
+	dir := filepath.Join(t.TempDir(), "clips")
+	var mu sync.Mutex
+	var told []string
+	h := newHarness(t, Config{ClipDir: dir, MinClipSeconds: 1, Generator: f, AutoBlackDelay: time.Millisecond, ClipReady: func(d, source string) {
+		mu.Lock()
+		told = append(told, source)
+		mu.Unlock()
+	}})
+	feed := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	defer feed.disconnect()
+	waitGen(h, "the black screen", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
+	has := func(source string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, s := range told {
+			if s == source {
+				return true
+			}
+		}
+		return false
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !has("black") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !has("black") {
+		t.Fatalf("not told about the black screen: %v", told)
+	}
+	if err := h.ch.PrepareGeneration(GenVideo, []byte("VID-p")); err != nil {
+		t.Fatal(err)
+	}
+	waitGen(h, "the video", func(s Status) bool { return s.Fallback.ReadyVideo && s.Generation.State == GenIdle })
+	deadline = time.Now().Add(2 * time.Second)
+	for !has("video") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !has("video") {
+		t.Fatalf("not told about the video: %v", told)
+	}
+	// A kept preview is found for the clip in use; a stale one is removed with the clip.
+	if p, ok := h.ch.FallbackPreviewPath(); ok {
+		t.Fatalf("a preview that was never made: %s", p)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "preview-black.mp4"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := h.ch.FallbackPreviewPath(); !ok || filepath.Base(p) != "preview-black.mp4" {
+		t.Fatalf("the preview of the black screen in use: %q %v", p, ok)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "preview-video.mp4"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ch.DeleteFallback(GenVideo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "preview-video.mp4")); !os.IsNotExist(err) {
+		t.Fatalf("the preview of a deleted video was kept: %v", err)
+	}
+	waitGen(h, "the black screen again", func(s Status) bool { return s.Fallback.Source == "black" && s.Generation.State == GenIdle })
 }

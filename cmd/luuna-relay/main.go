@@ -7,16 +7,20 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/access"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/addrapprove"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/certreload"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/clipgen"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/config"
@@ -24,6 +28,7 @@ import (
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/ebconfig"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/ingest"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/logbuf"
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/preview"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/publish"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/relay"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/relaykeys"
@@ -31,8 +36,9 @@ import (
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/usage"
 )
 
-// version is set at build time (-ldflags "-X main.version=..."); "dev" otherwise.
-var version = "dev"
+// version is the release number, shown in the page's footer. It is changed by hand when there is a
+// release (the build can override it with -ldflags "-X main.version=...").
+var version = "0.1.0"
 
 func main() {
 	cfgPath := flag.String("config", "", "path to the relay configuration file (JSON)")
@@ -64,6 +70,8 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 
 	generator := clipgen.New(cfg.Resolve(cfg.FFmpegPath))
 	if cfg.DataDir != "" {
+		// An uploaded video is written here for FFmpeg: the container's /tmp is small.
+		generator.TempDir = filepath.Join(cfg.Resolve(cfg.DataDir), "tmp")
 		if err := generator.Available(); err != nil {
 			log.Warn("black-screen and image fallbacks are unavailable until FFmpeg with x265 is installed", "reason", err.Error())
 		}
@@ -85,23 +93,23 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 		return fmt.Errorf("usage records: %w", err)
 	}
 	defer usageStore.Close()
-	var proxy *ebconfig.Proxy // assigned below; referenced lazily by targets
+	var proxy *ebconfig.Proxy      // assigned below; referenced lazily by targets
+	var relayKeys *relaykeys.Store // assigned below; referenced lazily
 	var channels []*relay.Channel
+	var chMu sync.Mutex // channels also grow while the relay runs
 	defer func() {
+		chMu.Lock()
+		defer chMu.Unlock()
 		for _, ch := range channels {
 			ch.Close()
 		}
 	}()
-	for _, cc := range cfg.Channels {
-		var hash [32]byte
-		hasHash := cc.IngestKeySHA256 != ""
-		if hasHash {
-			var err error
-			if hash, err = ingest.ParseKeyHash(cc.IngestKeySHA256); err != nil {
-				return fmt.Errorf("channel %s: %w", cc.ID, err)
-			}
-		}
+	// makeChannel builds one channel from its configuration: the ones in the file at
+	// start-up, and one for each person an admin approves while the relay runs.
+	previews := preview.New(cfg.Resolve(cfg.FFmpegPath))
+	makeChannel := func(cc config.ChannelConfig) (control.ChannelEntry, *ebconfig.Channel, *relay.Channel, error) {
 		rc := relay.Config{
+			ClipReady:       previews.BuildClipPreview,
 			Delay:           time.Duration(cc.DelayMS) * time.Millisecond,
 			StallTimeout:    time.Duration(cc.StallTimeoutMS) * time.Millisecond,
 			ReturnStable:    time.Duration(cc.ReturnStableMS) * time.Millisecond,
@@ -109,6 +117,16 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 			RequireFallback: cc.RequireFallback == nil || *cc.RequireFallback,
 			Policy:          policy,
 			Usage:           usageStore,
+		}
+		// Starting with OBS needs the channel and its target, both made below.
+		var self *relay.Channel
+		var startTarget func() (publish.Target, error)
+		rc.AutoStart = func() error {
+			t, err := startTarget()
+			if err != nil {
+				return err
+			}
+			return self.Start(t)
 		}
 		clipDir := ""
 		if cfg.DataDir != "" {
@@ -124,7 +142,10 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 			}
 		}
 		ch := relay.NewChannel(cc.ID, rc)
+		self = ch
+		chMu.Lock()
 		channels = append(channels, ch)
+		chMu.Unlock()
 		// A clip saved by an earlier run (recorded or prepared) is loaded by the
 		// channel itself and takes precedence over the configured file.
 		recorded := false
@@ -172,13 +193,14 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 			}
 			return publish.Target{ServerURL: out.ServerURL, Key: key, Mode: modeNow()}, nil
 		}
+		var ebch *ebconfig.Channel
 		if out.EnhancedBroadcasting {
 			id := cc.ID
 			upstream := out.ConfigURL
 			if upstream == "" {
 				upstream = ebconfig.TwitchConfigURL
 			}
-			ebChannels = append(ebChannels, &ebconfig.Channel{
+			ebch = &ebconfig.Channel{
 				ID:          id,
 				UpstreamURL: upstream,
 				Mode:        configured,
@@ -189,18 +211,54 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 					return err == nil && st.Output != relay.OutputIdle
 				},
 				RelayIngestURL: cfg.Ingest.PublicURL,
-			})
+				RelayKey: func() (string, error) {
+					info, err := relayKeys.Get(id)
+					return info.Key, err
+				},
+			}
+			// The outgoing connection is made with the credential and configuration id OBS
+			// published with when it negotiated with Twitch itself (the Twitch service), so Twitch
+			// sees exactly the session it agreed with OBS. Otherwise it starts from what OBS
+			// negotiated through the relay (launch option) or from the configuration the relay
+			// asked for itself (Config Override).
 			target = func() (publish.Target, error) {
-				n, ok := proxy.Current(id)
-				if !ok {
-					return publish.Target{}, errors.New("no Enhanced Broadcasting configuration negotiated yet: start streaming in OBS first")
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				n, nerr := proxy.Ensure(ctx, id)
+				if cred := ch.IngestCredential(); cred != "" {
+					if key, ok := ebconfig.ForwardKey(cred, modeNow()); ok {
+						server := out.ServerURL
+						if nerr == nil {
+							server = n.ServerURL // the ingest endpoint Twitch chose for this account
+						}
+						return publish.Target{ServerURL: server, Key: key, Mode: modeNow()}, nil
+					}
+				}
+				if nerr != nil {
+					return publish.Target{}, nerr
 				}
 				return n.Target(), nil
 			}
 		}
-		entries[cc.ID] = control.ChannelEntry{Channel: ch, Mode: publish.Mode(out.Mode), Target: target, OwnerTwitchID: cc.TwitchUserID, KeySource: keySource,
-			IngestURL: cfg.Ingest.PublicURL, EnhancedBroadcasting: out.EnhancedBroadcasting}
-		if hasHash {
+		startTarget = target
+		return control.ChannelEntry{Channel: ch, Mode: publish.Mode(out.Mode), Target: target, OwnerTwitchID: cc.TwitchUserID, KeySource: keySource,
+			IngestURL: cfg.Ingest.PublicURL, EnhancedBroadcasting: out.EnhancedBroadcasting}, ebch, ch, nil
+	}
+
+	for _, cc := range cfg.Channels {
+		entry, ebch, ch, err := makeChannel(cc)
+		if err != nil {
+			return err
+		}
+		entries[cc.ID] = entry
+		if ebch != nil {
+			ebChannels = append(ebChannels, ebch)
+		}
+		if cc.IngestKeySHA256 != "" {
+			hash, err := ingest.ParseKeyHash(cc.IngestKeySHA256)
+			if err != nil {
+				return fmt.Errorf("channel %s: %w", cc.ID, err)
+			}
 			creds = append(creds, ingest.Credential{KeySHA256: hash, Channel: ch})
 		}
 	}
@@ -217,21 +275,37 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 	} else if len(entries) > 0 {
 		log.Warn("no data_dir: relay keys made by the relay are kept in memory and change when it restarts")
 	}
-	relayKeys, err := relaykeys.New(keysPath)
+	relayKeys, err = relaykeys.New(keysPath)
 	if err != nil {
 		return err
 	}
 	relayKeys.SetSecret(token)
-	srv := ingest.NewServer(creds, ingest.Options{MaxConns: cfg.Ingest.MaxConns, Logger: log, Extra: func(key string) *relay.Channel {
-		if id, ok := relayKeys.Lookup(key); ok {
-			if e, ok := entries[id]; ok {
+	var registry *control.Registry // the channels as they are now; set once the API exists
+	// A connection with a channel's key from an address its owner has not approved waits for
+	// approval on the dashboard (see internal/addrapprove).
+	var approvals *addrapprove.Store
+	if cfg.Ingest.ApprovalRequired() {
+		path := ""
+		if cfg.DataDir != "" {
+			path = filepath.Join(cfg.Resolve(cfg.DataDir), "addresses.json")
+		} else {
+			log.Warn("no data_dir: approved addresses are kept in memory and must be approved again when the relay restarts")
+		}
+		if approvals, err = addrapprove.Open(path); err != nil {
+			return err
+		}
+	}
+	srv := ingest.NewServer(creds, ingest.Options{MaxConns: cfg.Ingest.MaxConns, Logger: log, Approvals: approvals, Extra: func(key string) *relay.Channel {
+		if id, ok := relayKeys.Lookup(key); ok && registry != nil {
+			if e, ok := registry.Active(id); ok { // a channel that was switched off takes no input
 				return e.Channel
 			}
 		}
 		return nil
 	}})
 	var ebHandler http.Handler
-	if len(ebChannels) > 0 {
+	accessOn := cfg.Access != nil && cfg.Access.Enabled
+	if len(ebChannels) > 0 || (accessOn && cfg.Access.Channel.Output.EnhancedBroadcasting) {
 		proxy = ebconfig.NewProxy(func(key string) (string, bool) {
 			if ch := srv.Lookup(key); ch != nil {
 				return ch.ID(), true
@@ -239,6 +313,7 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 			return "", false
 		}, policy, ebChannels)
 		ebHandler = proxy
+		proxy.Log = log
 		log.Info("enhanced broadcasting configuration proxy enabled", "channels", len(ebChannels))
 	}
 	api, err := control.New(entries, token, log, ebHandler)
@@ -246,6 +321,20 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 		return err
 	}
 	api.SetRelayKeys(relayKeys)
+	api.SetAddresses(approvals)
+	if proxy != nil {
+		api.SetOBSConfig(proxy)
+	}
+	registry = api.Registry()
+	if accessOn {
+		if err := setUpAccess(cfg, api, log, makeChannel, proxy); err != nil {
+			return err
+		}
+	}
+	if err := previews.CanConvert(); err != nil {
+		log.Warn("the 480p preview is unavailable until FFmpeg with H.264 is installed (the original-quality preview still works in browsers that play HEVC)", "reason", err.Error())
+	}
+	api.SetPreview(previews)
 	api.SetUsage(usageStore)
 	api.SetLogs(logs)
 	api.SetAbout(control.AboutInfo{Version: version, RepositoryURL: cfg.UI.RepositoryURL})
@@ -276,7 +365,16 @@ func run(cfgPath string, log *slog.Logger, logs *logbuf.Buffer) error {
 	}
 	if cfg.Ingest.TLSCertFile != "" {
 		// rtmps: the certificate is read at the first handshake and re-read when renewed.
-		ln = tls.NewListener(ln, certreload.New(cfg.Resolve(cfg.Ingest.TLSCertFile), cfg.Resolve(cfg.Ingest.TLSKeyFile)).ServerConfig())
+		rl := certreload.New(cfg.Resolve(cfg.Ingest.TLSCertFile), cfg.Resolve(cfg.Ingest.TLSKeyFile))
+		// Only a client that asks for the host name OBS is given is answered, so a scan by
+		// address is not shown the certificate (and the name in it).
+		if u, perr := url.Parse(cfg.Ingest.PublicURL); perr == nil && !cfg.Ingest.TLSAnyServerName {
+			if host := u.Hostname(); host != "" && net.ParseIP(host) == nil {
+				rl.RequireServerName(host)
+				log.Info("rtmps answers only clients that ask for its name")
+			}
+		}
+		ln = tls.NewListener(ln, rl.ServerConfig())
 	}
 	defer ln.Close()
 	go func() {
@@ -346,6 +444,7 @@ func newAccounts(cfg *config.Config, log *slog.Logger) (*twitchauth.Service, err
 	if err != nil {
 		return nil, err
 	}
+	anyone := cfg.Access != nil && cfg.Access.Enabled
 	owners := map[string]bool{}
 	for _, ch := range cfg.Channels {
 		if ch.TwitchUserID != "" {
@@ -357,7 +456,9 @@ func newAccounts(cfg *config.Config, log *slog.Logger) (*twitchauth.Service, err
 	}
 	return twitchauth.NewService(twitchauth.Options{
 		Client: client, Store: store, Sessions: sessions, Log: log,
-		Allowed: func(id string) bool { return owners[id] },
+		// With the approval list on, anyone may sign in to say who they are and ask for
+		// access; the list decides what they may do.
+		Allowed: func(id string) bool { return anyone || owners[id] },
 	}), nil
 }
 
@@ -406,4 +507,59 @@ func loadClip(ch *relay.Channel, path string) error {
 	}
 	clip.Source = "file"
 	return ch.SetClip(clip)
+}
+
+// setUpAccess turns on the approval list: it is kept in the data directory, and a
+// channel is made from the template for each person an admin approves (and again for
+// the people approved earlier, each time the relay starts).
+func setUpAccess(cfg *config.Config, api *control.Server, log *slog.Logger,
+	makeChannel func(config.ChannelConfig) (control.ChannelEntry, *ebconfig.Channel, *relay.Channel, error), proxy *ebconfig.Proxy) error {
+	store, err := access.New(filepath.Join(cfg.Resolve(cfg.DataDir), "access.json"))
+	if err != nil {
+		return err
+	}
+	var mu sync.Mutex
+	prov := provisionerFunc(func(userID, login, channelID string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if _, ok := api.Registry().Get(channelID); ok {
+			return nil
+		}
+		cc := cfg.Access.Channel
+		cc.ID, cc.TwitchUserID = channelID, userID
+		entry, ebch, _, err := makeChannel(cc)
+		if err != nil {
+			return err
+		}
+		if ebch != nil && proxy != nil {
+			proxy.AddChannel(ebch)
+		}
+		if err := api.Registry().Add(channelID, entry); err != nil {
+			entry.Channel.Close()
+			return err
+		}
+		log.Info("channel made for an approved person", "channel", channelID, "twitch_user", userID)
+		return nil
+	})
+	api.SetAccess(store, prov)
+	for _, rec := range store.List() {
+		if rec.ChannelID == "" || (rec.Status != access.Approved && rec.Status != access.Revoked) {
+			continue
+		}
+		if err := prov.Provision(rec.UserID, rec.Login, rec.ChannelID); err != nil {
+			log.Error("could not bring back an approved person's channel", "channel", rec.ChannelID, "error", err.Error())
+			continue
+		}
+		if rec.Status == access.Revoked {
+			api.Registry().SetDisabled(rec.ChannelID, true)
+		}
+	}
+	log.Info("approval list on", "people", len(store.List()), "waiting", store.Pending())
+	return nil
+}
+
+type provisionerFunc func(userID, login, channelID string) error
+
+func (f provisionerFunc) Provision(userID, login, channelID string) error {
+	return f(userID, login, channelID)
 }

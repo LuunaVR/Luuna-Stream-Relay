@@ -146,3 +146,36 @@ func TestTheIngestKeyHashMayBeLeftOut(t *testing.T) {
 		t.Fatal("a malformed ingest_key_sha256 was accepted")
 	}
 }
+
+func TestTheApprovalListConfigurationIsValidated(t *testing.T) {
+	owner := chanJSON(`,"stream_key_source":"twitch"`, `,"twitch_user_id":"1001"`)
+	tmpl := func(output, extra string) string {
+		return `"access":{"enabled":true,"channel":{"output":{"server_url":"rtmps://live.twitch.tv/app","mode":"public"` + output + `}` + extra + `}},`
+	}
+	good := `{"data_dir":"d",` + twitchBlock + tmpl(`,"stream_key_source":"twitch"`, "") + `"channels":[` + owner + `]}`
+	c, err := load(t, good)
+	if err != nil {
+		t.Fatalf("a valid configuration was refused: %v", err)
+	}
+	if c.Access == nil || !c.Access.Enabled || c.Access.Channel.Output.ServerURL == "" {
+		t.Fatalf("access = %+v", c.Access)
+	}
+	cases := map[string]string{
+		"without the twitch section": `{"data_dir":"d",` + tmpl(`,"stream_key_source":"twitch"`, "") + `"channels":[` + chanJSON("", "") + `]}`,
+		"without data_dir":           `{` + twitchBlock + tmpl(`,"stream_key_source":"twitch"`, "") + `"channels":[` + owner + `]}`,
+		"a key file in the template": `{"data_dir":"d",` + twitchBlock + tmpl(`,"stream_key_file":"k"`, "") + `"channels":[` + owner + `]}`,
+		"an owner in the template":   `{"data_dir":"d",` + twitchBlock + tmpl(`,"stream_key_source":"twitch"`, `,"twitch_user_id":"5"`) + `"channels":[` + owner + `]}`,
+		"an id in the template":      `{"data_dir":"d",` + twitchBlock + tmpl(`,"stream_key_source":"twitch"`, `,"id":"x"`) + `"channels":[` + owner + `]}`,
+		"a bad mode":                 `{"data_dir":"d",` + twitchBlock + `"access":{"enabled":true,"channel":{"output":{"server_url":"rtmps://x/app","mode":"live","stream_key_source":"twitch"}}},"channels":[` + owner + `]}`,
+	}
+	for name, body := range cases {
+		if _, err := load(t, body); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Off, the section is not checked at all.
+	off := `{"data_dir":"d",` + twitchBlock + `"access":{"enabled":false},"channels":[` + owner + `]}`
+	if _, err := load(t, off); err != nil {
+		t.Fatalf("a switched-off section was refused: %v", err)
+	}
+}

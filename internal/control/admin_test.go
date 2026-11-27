@@ -162,10 +162,10 @@ func TestAboutIsPublicAndChannelInfoCarriesTheConnectionDetails(t *testing.T) {
 	tok, _ := r.login("1001")
 	var info channelInfo
 	_ = json.Unmarshal(do(t, r.s, http.MethodGet, "/api/v1/channels/alice", tok, "").Body.Bytes(), &info)
-	if info.RecordingMinSeconds != 15 && info.RecordingMinSeconds != 0 {
+	if info.RecordingMinSeconds != 1 && info.RecordingMinSeconds != 0 {
 		t.Fatalf("recording limits %+v", info)
 	}
-	if info.RecordingMaxSeconds != 120 {
+	if info.RecordingMaxSeconds != 60 {
 		t.Fatalf("recording max %d", info.RecordingMaxSeconds)
 	}
 }

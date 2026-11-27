@@ -1015,7 +1015,629 @@
             "bearerAuth": []
           }
         ],
-        "x-scope": "read"
+        "x-scope": "self"
+      }
+    },
+    "/api/v1/access": {
+      "get": {
+        "summary": "My access",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Where I stand with the approval list (always `approved` when the relay does not use one).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "self"
+      }
+    },
+    "/api/v1/access/request": {
+      "post": {
+        "summary": "Ask for access",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A declined or revoked person asks again within 24 hours (code `rate_limited`); the text says when they can.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The request is recorded (also when it was already waiting).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The relay does not use an approval list, or this is not a Twitch sign-in (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The terms have changed (code `terms_changed`), or the person already has access (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Records who asked, that they accepted that version of the terms, and when. An admin approves or declines in the admin view. Nothing else works for the person until then. A refusal with `terms_required` means `accept` was not true.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accept",
+                  "termsVersion"
+                ],
+                "properties": {
+                  "accept": {
+                    "type": "boolean",
+                    "description": "Must be true: the person read and accept the terms."
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "description": "The version they were shown; it has to be the one in force."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "self"
+      }
+    },
+    "/api/v1/access/terms": {
+      "post": {
+        "summary": "Accept the current terms",
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid body: unknown field, wrong type, trailing data (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body larger than 64 KiB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type is not application/json (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person does not have access (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not used here (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The terms have changed (code `terms_changed`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "For an approved person whose accepted version is older than the one in force (`needsTerms`): nothing else works until they accept.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accept",
+                  "termsVersion"
+                ],
+                "properties": {
+                  "accept": {
+                    "type": "boolean"
+                  },
+                  "termsVersion": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "self"
+      }
+    },
+    "/api/v1/admin/access": {
+      "get": {
+        "summary": "Everyone who asked for access",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The list, the people waiting first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "False when the relay does not use an approval list."
+                    },
+                    "termsVersion": {
+                      "type": "string"
+                    },
+                    "waiting": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AccessRow"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/access/{userId}/approve": {
+      "post": {
+        "summary": "Approve a request",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Approved: a channel was made for them (or their earlier one switched back on)."
+          },
+          "404": {
+            "description": "No such request (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "They are not waiting, or were declined or revoked earlier and can be approved again; an approved person cannot be approved twice (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The channel could not be made; the request stays as it was (code `internal_error`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/access/{userId}/deny": {
+      "post": {
+        "summary": "Decline a request",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Declined. They can ask again after 24 hours."
+          },
+          "404": {
+            "description": "No such request (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "They are not waiting (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
+      }
+    },
+    "/api/v1/admin/access/{userId}/revoke": {
+      "post": {
+        "summary": "Take access away",
+        "tags": [
+          "Admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Their stream is stopped, their sign-ins end and their channel is switched off (kept, so approving them again brings it back)."
+          },
+          "404": {
+            "description": "No such person (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "They are not approved (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/userId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "admin"
       }
     },
     "/api/v1/me/twitch/connect": {
@@ -1601,6 +2223,131 @@
         }
       }
     },
+    "/api/v1/channels/{id}/preview": {
+      "get": {
+        "summary": "Watch the relay's video",
+        "tags": [
+          "Channels"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read",
+        "description": "The relay's video converted to 480p H.264 (30 frames a second, with the stream's sound when it is AAC-LC, copied) as a fragmented MP4 for a media source in the page: what goes out while a stream runs, what OBS sends before it starts (`X-Preview-Source: input`), or the fallback itself when OBS is not there (`fallback`; nothing goes to the destination for that). The first bytes are the initialisation segment, then fragments, for at most 60 seconds or until the caller disconnects; the stream also ends when the source changes (the stream starts or stops, OBS connects or leaves), and the caller asks again. Needs FFmpeg on the relay (`preview` in the channel). Nothing runs for a preview until it is asked, and nothing after it ends. At most three previews are open on a relay; opening another one of the same channel replaces the open one.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fallback"
+              ]
+            },
+            "description": "`fallback` shows the fallback clip itself whatever else is going on (OBS sending, a stream running), so a streamer can look at what they uploaded or recorded; that preview is not moved when OBS connects or the stream starts, and ends only when the fallback is replaced or deleted. Left out: what goes out, what OBS sends, or the fallback when there is neither."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is nothing to show: no stream, no OBS and no fallback, or with `source=fallback` no fallback yet (code `no_input`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No preview on this relay (FFmpeg missing) or too many previews are open (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Fragmented MP4.",
+            "headers": {
+              "X-Codec": {
+                "description": "The codec string for the media source, for example `avc1.42C01F`, or `avc1.42C01F,mp4a.40.2` when the preview has sound.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Preview-Source": {
+                "description": "`output` (what is going out), `input` (what OBS sends) or `fallback` (the fallback itself).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Preview-Max-Seconds": {
+                "description": "How long the preview plays at most.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{id}/output": {
       "post": {
         "summary": "Start the outgoing stream",
@@ -2126,6 +2873,132 @@
         "x-scope": "manage"
       }
     },
+    "/api/v1/channels/{id}/obs-settings": {
+      "get": {
+        "summary": "Make the settings to give OBS (Config Override)",
+        "tags": [
+          "Channels"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage",
+        "description": "For a channel that uses Enhanced Broadcasting. Asks the configuration service with the channel's own key (the Twitch account must be connected) for what OBS would have been told, and returns it as JSON to paste into OBS (32.2 or newer): Settings > Stream > Custom, Enable Multitrack Video, Enable Config Override, paste. The ingest address in it is the relay's and the key is the channel's relay key, so OBS needs no launch option. Made for the video size and frame rate asked for (default 1920 x 1080 at 60); the machine it is made for is a typical modern NVIDIA computer. The same answer is kept for starting the stream.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 640,
+              "maximum": 7680,
+              "default": 1920
+            }
+          },
+          {
+            "name": "height",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 360,
+              "maximum": 4320,
+              "default": 1080
+            }
+          },
+          {
+            "name": "fps",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 24,
+              "maximum": 120,
+              "default": 60
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one that does not use Enhanced Broadcasting (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The size or frame rate is not valid (code `invalid_request`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The configuration service refused or could not be reached, for example the Twitch account is not connected (code `unavailable`; `detail` says why).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The settings to paste into OBS. They contain the channel's relay key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/channels/{id}/fallback/manual": {
       "put": {
         "summary": "Switch the fallback video on or off manually",
@@ -2363,7 +3236,7 @@
     },
     "/api/v1/channels/{id}/fallback/image": {
       "post": {
-        "summary": "Prepare a picture as the fallback",
+        "summary": "Prepare a picture, or switch to the kept one",
         "tags": [
           "Fallback"
         ],
@@ -2373,14 +3246,26 @@
           }
         ],
         "x-scope": "manage",
-        "description": "The request body is the picture itself (PNG or JPEG, up to 20 MiB and 8192 pixels per side). It is fitted into the stream size with black bars.",
+        "description": "The request body is the picture itself (PNG or JPEG, up to 20 MiB and 8192 pixels per side). It is fitted into the stream size with black bars. It is prepared in the background and kept, and the fallback in use does not change: when `fallback.readyImage` is true, `?use=saved` with no body switches to it at once (404 `not_found` when there is none; if it is not ready for the current encoder settings it is prepared again first).",
         "parameters": [
           {
             "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "use",
+            "in": "query",
+            "required": false,
+            "description": "`saved`: use the picture uploaded before, with no body.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "saved"
+              ]
+            }
           }
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "image/png": {
               "schema": {
@@ -2489,6 +3374,369 @@
           },
           "202": {
             "description": "Preparing; poll the status (`generation`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "working"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/fallback": {
+      "delete": {
+        "summary": "Delete the fallback",
+        "tags": [
+          "Fallback"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage",
+        "description": "Without `kind`: drops the picture, video or recording in use, and the stream goes back to the default, a black screen (prepared again at once, or when OBS has connected if the relay does not know its settings yet). The uploads stay saved, so choosing them again needs no new upload. With `kind=image` or `kind=video`: deletes that saved upload for good, and the clip in use too when it was made from it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "image",
+                "video"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A fallback is being prepared or recorded (codes `generation_busy`, `recording_busy`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Channel not responding (code `unavailable`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Deleted."
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/fallback/video": {
+      "get": {
+        "summary": "Download the uploaded video",
+        "tags": [
+          "Fallback"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage",
+        "description": "The video the streamer uploaded, exactly as it was uploaded (not the prepared clip), as a download (`Content-Disposition: attachment`, a file name ending in the format that was uploaded). The credential must be in the `Authorization` header: it is never read from the address, so a copied link works for nobody else, and a dock link cannot do it (it has no `manage` scope). A streamer may download once every 10 minutes (per channel; a download that did not complete does not count): a second request earlier is 429 `rate_limited` with `Retry-After` in seconds. An administrator is not limited. The whole file is sent in one answer, range requests are not supported.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Downloaded less than 10 minutes ago (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach, or no video has been uploaded (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The video file.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Prepare an uploaded video as the fallback",
+        "tags": [
+          "Fallback"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "manage",
+        "description": "The request body is the video file itself: MP4, MOV, WebM, MKV or AVI, up to 100 MB, 60 seconds (a longer video is refused, never cut), 4096 x 2304 pixels and 120 frames per second, with H.264, HEVC, VP8, VP9, AV1, MPEG-4, MPEG-2 or ProRes video. It is fitted into the stream size with black bars, converted to the stream's colours and frame rate, and made a whole number of keyframe intervals long; its sound is kept (looped, faded 30 ms at the loop point), unless the stream's audio is not AAC-LC mono or stereo. It is checked before it is accepted (202), then prepared in the background, which takes minutes (up to twenty: a 60 second 1440p60 video is 3600 pictures, and the work runs at a low priority): follow `generation` in the channel status, the fallback in use does not change: when `fallback.readyVideo` is true, `?use=saved` with no body switches to the kept video at once (`generation.cached` is true while it is loaded). The relay answers before the upload is read when nothing could be done with it (OBS has not connected yet, FFmpeg is missing, a preparation is already running). One video is prepared at a time on the whole relay. The video is kept, so choosing it again later needs no upload: `?use=saved` with no body prepares the kept video (404 `not_found` when there is none).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "use",
+            "in": "query",
+            "required": false,
+            "description": "`saved`: use the video uploaded before, with no body.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "saved"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/quicktime": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/x-matroska": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "video/x-msvideo": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a usable video (code `unsupported_video`); `detail` says why in words for the person who chose the file.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 100 MB (code `request_too_large`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a video/* or application/octet-stream body (code `unsupported_media_type`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Codes: `generation_busy`, `generation_unavailable` (OBS has not connected yet, so the encoder settings are unknown).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Code `generation_unavailable`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted; preparing. Poll the status (`generation`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2642,8 +3890,9 @@
                 "properties": {
                   "seconds": {
                     "type": "integer",
-                    "minimum": 15,
-                    "maximum": 120
+                    "minimum": 1,
+                    "maximum": 60,
+                    "description": "Any whole number of seconds from 1 to 60. The recording ends at the first keyframe at or after this length, so it can run a little longer."
                   }
                 }
               }
@@ -2880,6 +4129,243 @@
           }
         ],
         "x-scope": "manage"
+      }
+    },
+    "/api/v1/channels/{id}/addresses": {
+      "get": {
+        "summary": "List the addresses that may send video",
+        "tags": [
+          "Relay key"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The approved addresses and the requests waiting for an answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressList"
+                }
+              }
+            }
+          }
+        },
+        "description": "The address OBS connects to is `<ingest address>/<relay key>` (for example `rtmps://host:port/app/<key>`): the key in the path says whose it is, which is how an OBS that negotiated with Twitch itself is told apart from another. A dock link can read this for its own channel, to answer a request from inside OBS.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control"
+      }
+    },
+    "/api/v1/channels/{id}/addresses/{addr}/approve": {
+      "post": {
+        "summary": "Approve a request",
+        "tags": [
+          "Relay key"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control",
+        "description": "Moves a waiting request to the approved addresses. 409 `too_many_addresses` when five are approved already.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "addr",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The `id` of the request."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Approved; the lists as they are now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request, or a channel this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many approved addresses (code `too_many_addresses`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/addresses/{addr}": {
+      "delete": {
+        "summary": "Deny a request or remove an approved address",
+        "tags": [
+          "Relay key"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "control",
+        "description": "Either one; an encoder from a removed address has to ask again.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          },
+          {
+            "name": "addr",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The `id` of the address."
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Done."
+          },
+          "404": {
+            "description": "No such address, or a channel this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/channels/{id}/dock": {
@@ -3138,6 +4624,8 @@
               "no_fallback",
               "not_in_outage",
               "stream_running",
+              "terms_required",
+              "terms_changed",
               "publish_denied",
               "twitch_reconnect",
               "recording_busy",
@@ -3187,6 +4675,10 @@
               }
             ],
             "description": "The mode in force: the most the relay allows, lowered to a private test while the streamer has Test Broadcast on."
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "The dashboard can show the relay's video (the relay has FFmpeg with H.264)."
           },
           "modeChoice": {
             "type": "boolean",
@@ -3320,6 +4812,31 @@
           }
         }
       },
+      "FallbackHold": {
+        "type": "object",
+        "description": "Present while the streamer's minimum fallback time (`minFallbackSeconds`) or Finish Fallback Video (`finishFallbackVideo`) keeps the stream on the fallback.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "time",
+              "video"
+            ],
+            "description": "`time`: the minimum fallback time has not passed. `video`: the fallback video is being played to its end."
+          },
+          "holdSeconds": {
+            "type": "integer"
+          },
+          "remainingSeconds": {
+            "type": "integer",
+            "description": "Until the stream may switch back to OBS."
+          },
+          "inputReady": {
+            "type": "boolean",
+            "description": "OBS looks fine again and only the hold keeps the fallback."
+          }
+        }
+      },
       "Outage": {
         "type": "object",
         "description": "The countdown while the broadcast runs without its input (on the fallback). The broadcast is ended when it runs out; adding time starts it again from the full limit.",
@@ -3345,6 +4862,26 @@
           "frameLossPercent"
         ],
         "properties": {
+          "bufferMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "description": "The relay's buffer in milliseconds: how long frames wait before they go out, which hides short stalls and jitter from viewers. 0 is the lowest latency (a stall then shows for a moment before the fallback takes over). Can only change while no stream is running (409 `stream_running`). Leaving it out of a PUT means the default (2000); a GET always returns the effective value."
+          },
+          "minFallbackSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Either 0 (the default) or 300 to 3600 (5 to 60 minutes), nothing in between. The least time the stream stays on the fallback after switching to it, whatever the cause, before it may switch back to OBS: for a connection that keeps dropping and coming back. 0 (the default) adds no hold: the frame-loss rule (10 s on the fallback, then half the limit) and the stability check apply as usual. It can be changed while the stream runs and applies at once, to a hold already under way too. While the stream is held on the fallback and OBS looks fine again, the countdown that ends an abandoned stream does not run (see `fallbackHold` in the status)."
+          },
+          "finishFallbackVideo": {
+            "type": "boolean",
+            "description": "Off (the default): the stream goes back to OBS as soon as OBS is stable. On: when OBS is fine again part-way through a recorded or uploaded video fallback, the video that is playing is played to its end first, and only then does the stream go back (a black screen or a picture is never held; `minFallbackSeconds` still applies on top). While it waits, OBS is there, so the countdown that ends an abandoned stream does not run, and the status carries `fallbackHold` with `kind` `video`. It can be changed while the stream runs and applies at once."
+          },
+          "startWithObs": {
+            "type": "boolean",
+            "description": "On (the default): the broadcast starts by itself when OBS starts streaming to the relay and its stream is usable, as if Start Stream had been pressed (in the mode in force: a test broadcast while Test Broadcast is on). It happens once per OBS connection, for up to 90 seconds while the fallback is still being prepared, so a broadcast stopped on the dashboard while OBS keeps streaming is not started again. Off: nothing starts until Start Stream is pressed. A GET always returns the effective value; leaving it out of a PUT means the default."
+          },
           "testBroadcast": {
             "type": "boolean",
             "description": "On (the default): Start sends a private Twitch bandwidth test that nobody can watch and that does not notify followers. Off: Start goes live for real, still subject to the public unlock on the relay. Can only be turned off where the relay allows going live, and not while a stream is running (409 `stream_running`). Leaving it out of a PUT means the default (on); a GET always returns the effective value."
@@ -3381,8 +4918,29 @@
               "recorded",
               "file",
               "black",
-              "image"
+              "image",
+              "video"
             ]
+          },
+          "readyBlack": {
+            "type": "boolean",
+            "description": "A prepared black screen is kept for the current encoder settings, so switching to it needs no preparing."
+          },
+          "readyImage": {
+            "type": "boolean",
+            "description": "The same for the uploaded picture."
+          },
+          "readyVideo": {
+            "type": "boolean",
+            "description": "The same for the uploaded video."
+          },
+          "savedImage": {
+            "type": "boolean",
+            "description": "A picture that was uploaded is kept, whichever fallback is in use; `POST .../fallback/image?use=saved` uses it again."
+          },
+          "savedVideo": {
+            "type": "boolean",
+            "description": "A video that was uploaded is kept, whichever fallback is in use."
           }
         }
       },
@@ -3401,7 +4959,8 @@
             "type": "string",
             "enum": [
               "black",
-              "image"
+              "image",
+              "video"
             ]
           },
           "available": {
@@ -3418,6 +4977,10 @@
           },
           "error": {
             "type": "string"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "The clip being switched to was prepared before and is only being loaded."
           }
         }
       },
@@ -3523,6 +5086,10 @@
           "inputProblem": {
             "type": "string"
           },
+          "inputNotice": {
+            "type": "string",
+            "description": "Why the relay disconnected the input: its bitrate averaged above the 20 Mbps limit. Empty once a new input connects."
+          },
           "fallbackLoaded": {
             "type": "boolean"
           },
@@ -3583,6 +5150,13 @@
                 "type": "null"
               }
             ]
+          },
+          "fallbackHold": {
+            "$ref": "#/components/schemas/FallbackHold"
+          },
+          "pendingAddresses": {
+            "type": "integer",
+            "description": "Addresses waiting for the owner's approval (absent when none)."
           },
           "stats": {
             "$ref": "#/components/schemas/Stats"
@@ -3670,6 +5244,107 @@
           },
           "twitchConnected": {
             "type": "boolean"
+          },
+          "access": {
+            "$ref": "#/components/schemas/AccessInfo"
+          },
+          "pendingAccess": {
+            "type": "integer",
+            "description": "How many people wait for an admin to decide (admins only, when the approval list is used)."
+          }
+        }
+      },
+      "AccessInfo": {
+        "type": "object",
+        "description": "Where a Twitch account stands with the approval list. Present in `me` only when the relay uses the list.",
+        "required": [
+          "status",
+          "termsVersion",
+          "needsTerms"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "pending",
+              "denied",
+              "revoked",
+              "none"
+            ],
+            "description": "`none`: never asked. Admins and the owners of channels in the configuration are always `approved`."
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "The version of the terms in force now."
+          },
+          "needsTerms": {
+            "type": "boolean",
+            "description": "Approved, but has not accepted this version of the terms: nothing else works until they do."
+          },
+          "canAskAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When a declined or revoked person may ask again (24 hours after the decision)."
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AccessRow": {
+        "type": "object",
+        "required": [
+          "userId",
+          "status"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "hasPicture": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "revoked"
+            ]
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": "string"
+          },
+          "termsVersion": {
+            "type": "string",
+            "description": "The version of the terms they last accepted."
+          },
+          "termsAcceptedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4036,6 +5711,74 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "Address": {
+        "type": "object",
+        "description": "A network address that asked to send video to the channel, or has been approved to.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Opaque; use it to approve or remove the address."
+          },
+          "address": {
+            "type": "string",
+            "description": "An IPv4 address, or the /64 network of an IPv6 address (`2001:db8:1:2::/64`)."
+          },
+          "client": {
+            "type": "string",
+            "description": "What the encoder called itself, such as `FMLE/3.0 (compatible; obs-studio/33.0.3)`."
+          },
+          "firstSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "integer",
+            "description": "Connections seen from it (an approved address: since it was approved)."
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A request is kept 24 hours after its last attempt, an approved address 30 days after its last use."
+          },
+          "you": {
+            "type": "boolean",
+            "description": "It is the address this request was made from."
+          }
+        }
+      },
+      "AddressList": {
+        "type": "object",
+        "description": "The addresses of a channel. The relay key sits in the address OBS is given, where a screenshot or a shared log could show it, so a connection with the key from an address nobody approved is refused and becomes a request here.",
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "false when this relay does not ask for approval (nothing is listed then)."
+          },
+          "maxApproved": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Address"
+            }
           }
         }
       },

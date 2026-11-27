@@ -160,8 +160,8 @@ func TestRecordingRequestValidation(t *testing.T) {
 	f := startFeeder(t, h.ch, testOptions(1, 1), h.log)
 	defer f.disconnect()
 	time.Sleep(500 * time.Millisecond)
-	for _, secs := range []int{0, 1, 121, -5} {
-		if err := h.ch.StartRecording(secs); err == nil || !strings.Contains(err.Error(), "between 2 and 120") {
+	for _, secs := range []int{0, 1, 61, 121, -5} {
+		if err := h.ch.StartRecording(secs); err == nil || !strings.Contains(err.Error(), "between 2 and 60") {
 			t.Fatalf("%d s: got %v", secs, err)
 		}
 	}

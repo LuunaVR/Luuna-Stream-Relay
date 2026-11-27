@@ -3,9 +3,23 @@
 # history. Fails closed.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# Every commit that is about to leave must follow the commit message rule.
+zero=0000000000000000000000000000000000000000
+pushed=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  pushed="$pushed $local_sha"
+  if [ "$remote_sha" = "$zero" ]; then
+    (cd "$ROOT" && for c in $(git rev-list --no-merges "$local_sha" --not --remotes); do git log -1 --format=%B "$c" | ./scripts/commit-message-check.sh || { echo "  commit: $(git log -1 --format='%h %s' "$c")" >&2; exit 1; }; done)
+  else
+    (cd "$ROOT" && ./scripts/check-commit-messages.sh "$remote_sha" "$local_sha")
+  fi
+done
 "$ROOT/scripts/privacy-scan.sh"
 GL="$ROOT/.local/tools/gitleaks/gitleaks"
 [ -x "$GL" ] || GL="$ROOT/.local/tools/gitleaks/gitleaks.exe"
 [ -x "$GL" ] || { echo "pre-push: gitleaks is missing; run scripts/install-tools.sh" >&2; exit 1; }
 cd "$ROOT"
-"$GL" git --redact --no-banner -c .gitleaks.toml .
+# The history that leaves is what the pushed refs reach; the local snapshot refs of coding agents
+# (refs/agents/...) stay on this machine and are not scanned as if they were being published.
+"$GL" git --redact --no-banner -c .gitleaks.toml --log-opts="${pushed:-HEAD}" .

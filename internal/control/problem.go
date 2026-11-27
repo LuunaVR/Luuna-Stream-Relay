@@ -27,6 +27,8 @@ const (
 	codeNoFallback        = "no_fallback"
 	codeNotInOutage       = "not_in_outage"
 	codeStreamRunning     = "stream_running"
+	codeTermsRequired     = "terms_required"
+	codeTermsChanged      = "terms_changed"
 	codePublishDenied     = "publish_denied"
 	codeTwitchReconnect   = "twitch_reconnect"
 	codeRecordingBusy     = "recording_busy"
@@ -36,9 +38,11 @@ const (
 	codeGenerationBusy    = "generation_busy"
 	codeGenerationNA      = "generation_unavailable"
 	codeUnsupportedImage  = "unsupported_image"
+	codeUnsupportedVideo  = "unsupported_video"
 	codeUnavailable       = "unavailable"
 	codeUpstream          = "upstream_error"
 	codeInternal          = "internal_error"
+	codeTooManyAddresses  = "too_many_addresses"
 )
 
 var problemTitles = map[string]string{
@@ -50,12 +54,15 @@ var problemTitles = map[string]string{
 	codeUnsupportedMedia:  "Unsupported media type",
 	codeTooLarge:          "Request too large",
 	codeRateLimited:       "Too many requests",
+	codeTooManyAddresses:  "Too many approved addresses",
 	codeModeMismatch:      "Mode confirmation does not match",
 	codeModeActive:        "A session is running in another mode",
 	codeNoInput:           "No valid input",
 	codeNoFallback:        "No compatible fallback video",
 	codeNotInOutage:       "The stream is not on the fallback",
 	codeStreamRunning:     "Stop the stream first",
+	codeTermsRequired:     "The terms have to be accepted",
+	codeTermsChanged:      "The terms have changed",
 	codePublishDenied:     "Destination denied",
 	codeTwitchReconnect:   "Twitch needs to be connected again",
 	codeRecordingBusy:     "A recording is already running",
@@ -65,6 +72,7 @@ var problemTitles = map[string]string{
 	codeGenerationBusy:    "A fallback is already being prepared",
 	codeGenerationNA:      "Cannot prepare a fallback right now",
 	codeUnsupportedImage:  "Picture not accepted",
+	codeUnsupportedVideo:  "Video not accepted",
 	codeUnavailable:       "Temporarily unavailable",
 	codeUpstream:          "Twitch could not be reached",
 	codeInternal:          "Internal error",

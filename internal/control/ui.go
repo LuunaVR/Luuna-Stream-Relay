@@ -19,7 +19,7 @@ var webFS embed.FS
 
 // uiContentSecurityPolicy allows only the pages' own script, styles and API
 // calls: no inline code, no third-party content, no framing.
-const uiContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const uiContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 func isUIPath(p string) bool {
 	return p == "/" || p == "/dock" || strings.HasPrefix(p, "/assets/")

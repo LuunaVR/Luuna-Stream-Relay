@@ -39,11 +39,27 @@ fallback clip when the home connection or OBS fails.
 - **Audio continuity at switches:** holes between the two sources' audio are
   filled with silent AAC frames and the new audio is aligned to a continuous
   frame grid (a shift of at most 10.7 ms, per track, not accumulating).
+- **Input limit:** an input that averages more than **20 Mbps** over five seconds
+  is disconnected (the limit cannot be raised), and the dashboard says why.
+  Uploads are limited too: pictures 20 MiB, 8192 px; videos 100 MB, 60 seconds.
+- **Buffer:** Advanced has a Buffer slider, 0 to 10 seconds (default 2). The buffer
+  is what hides short stalls and jitter from viewers; lowering it, down to none,
+  cuts the delay for streams where chat plays along, and the fallback still takes
+  over if OBS drops (a stall then shows for about a second first). It can only
+  change while no stream is running.
 - **Dashboard (`/`) and OBS dock (`/dock`):** two web pages served by the
   relay. The dashboard has tabs: **Dashboard** (state, Start/Stop that always
-  asks for confirmation, signal path OBS to relay to Twitch, and a bitrate chart that glides smoothly, can be
-  zoomed out to as far as the running stream has lasted (up to six hours), and
-  steps its scale in 0.5 Mbps),
+  asks for confirmation, signal path OBS to relay to Twitch, and a bitrate chart that glides smoothly, has - and + zoom
+  buttons (out as far as the running stream has lasted, up to six hours), crops to a stretch you drag across (the chart then stands still, Reset goes back), and
+  steps its scale in 0.5 Mbps (one minute by default); and a **Preview** button,
+  to the left of Start Stream, that is there whenever there is something to show:
+  OBS is sending, a stream is running (the fallback included) or a fallback is
+  loaded. It opens a window with the relay's video converted to 480p: what OBS
+  sends before the stream starts, what goes out while it runs, or the fallback
+  itself when OBS is not there. Nothing is sent to Twitch for it, the stream's sound plays (a
+  Sound On / Off button in the window; a browser that refuses sound starts it off),
+  it says Loading Preview until it can play smoothly, and it closes by itself after
+  a minute or when it is closed),
   **Fallback**, **Connections** (the Twitch account with its profile picture, and
   Getting Started: short steps to set up OBS with the OBS Dock as an optional last
   step; addresses and links stay blurred until clicked), **Advanced** (tracks, counters, relay process,
@@ -53,21 +69,41 @@ fallback clip when the home connection or OBS fails.
   smaller page for OBS's custom browser dock: status, Start/Stop with
   confirmation, three status dots, bitrates and Add Time. It signs in with
   a limited **dock link**: one per streamer, shown on the Connections tab, and
-  replaced (the old one stops working) with Reset Link. Preview and
-  OBS render/encode statistics are not built.
-- **Fallback sources:** the Fallback tab offers four clear choices: **Black
+  replaced (the old one stops working) with Reset Link. OBS render/encode
+  statistics are not built.
+- **Fallback sources:** the Fallback tab offers three clear choices: **Black
   Screen** (the default, made automatically when there is no fallback at all),
-  **Image** (PNG or JPEG, fitted into the stream size with black bars), **Video**
-  (not built yet) and **Record** (15, 30 or 60 s from what OBS sends; the API
-  accepts 15 to 120 s). The black screen and the picture are prepared by the
-  relay itself. The relay learns your encoder
+  **Image** (PNG or JPEG, fitted into the stream size with black bars) and
+  **Video**, which has **Upload Video** (MP4, MOV, WebM, MKV or AVI, up to 100 MB,
+  60 seconds and a source of at most 4096 x 2304 and 120 fps, converted to your
+  stream's size and frame rate; its sound plays too) and **Record Video** (a
+  window with a slider asks how long, any whole number of seconds from 1 to 60, of what
+  OBS sends; it ends at the next keyframe after that, so it can run a little longer).
+  **Preview Fallback** under the choices plays the fallback in use (with its sound,
+  whatever OBS is doing and nothing goes to Twitch). **Download Video** gives you the
+  video you uploaded back, as it was, once every 10 minutes (an administrator as
+  often as they like); the request needs your sign-in in its header, so a copied
+  address works for nobody else.
+  What can be done with the choice in use sits centred under the choices. **An
+  uploaded picture and an uploaded video are both kept** whichever fallback is in
+  use: choosing Black Screen does not delete them, the Image and Video buttons
+  show **Saved**, and picking one uses it again without uploading it again (the
+  video is prepared again, which takes a few minutes). Uploading a new one asks
+  first and replaces the saved one. A red **Delete Image** or **Delete Video**
+  deletes the saved upload for good, and a red **Delete Recording** drops the
+  recording in use; whatever was in use goes back to the black screen. They live
+  in the relay's `data_dir`, which on the server is the data volume (back it up).
+  The black
+  screen, the picture and the video are prepared by the relay itself. The relay learns your encoder
   settings from the first OBS connection (and keeps them), then makes a clip that
   carries OBS's exact decoder configuration, so the seamless switch works without
   recording anything. If you later change OBS's encoder settings, a prepared
   clip is made again for the new ones. Clips are padded with filler data to the
   stream's bitrate, as OBS's constant-bitrate encoder does (the clip Twitch
   accepted in the private tests was 9 Mbps of mostly filler). Needs FFmpeg with
-  x265 on the relay host. Video upload is not built.
+  x265 on the relay host. A video takes a few minutes of CPU to prepare (two
+  threads, one video at a time on the whole relay, twenty minutes at most, at a low priority so a live stream is not slowed) and the
+  channel's status shows it as preparing.
 - **Trigger on frame drops:** a streamer chooses when a choppy input is too bad to keep.
   The relay measures the share of the stream's normal frames that did not arrive
   over the last few seconds (it learns the normal frame rate from the first
@@ -89,6 +125,15 @@ fallback clip when the home connection or OBS fails.
   key). The relay makes one for every streamer; the Connections tab shows it,
   blurred until clicked, next to the OBS step that needs it, with Reset Key (the
   old key stops working at once). Your Twitch stream key never leaves the relay.
+- **Approval list (optional):** with `access.enabled` the relay does not accept
+  everyone who signs in. Admins and the owners of configured channels are always
+  in. Anyone else can sign in (it only proves who they are), then sees **Access
+  Needed**: they read the **Terms of Service & Privacy**, tick that they accept, and press
+  **Request Access**. An admin approves or declines in the Admin tab (Access
+  Requests); an approved person gets their own channel and relay key made for
+  them, a declined or removed person has to wait 24 hours before asking again,
+  and removing access stops their stream, signs them out and turns their channel
+  off. When the terms change (`TermsVersion`), everyone accepts them again.
 - **Roles:** the Twitch accounts listed in `twitch.admin_user_ids` get the Admin
   tab; everyone else sees only their own channel. An admin can pick **User View**
   in the account menu to see the page the way a streamer does (no Admin tab, no
@@ -124,10 +169,8 @@ fallback clip when the home connection or OBS fails.
 
 ## Not implemented yet
 
-- Video upload as a fallback (needs inter-frame re-encoding; a design sketch is
-  in docs/progress.md)
-- Preview
-- Multi-user polish: a settings page, per-user quotas
+- Checking the no-launch-option OBS setup (below) against a real OBS and a real
+  broadcast: built and tested with fakes, not yet with a real OBS or Twitch
 - Running on a real server: prepared and linted (see Deployment) but not yet
   tried, because there is no server yet
 
@@ -141,7 +184,7 @@ fallback clip when the home connection or OBS fails.
 - `curl`, for `install-tools.sh` and the smoke test.
 - Optional: Docker Desktop / Docker Engine with Compose v2, for container
   runs.
-- Optional: FFmpeg with libx265, only to prepare black-screen and picture
+- Optional: FFmpeg with libx265, only to prepare black-screen, picture and video
   fallbacks (the container image includes it).
 
 ## Local setup, build and test
@@ -212,7 +255,7 @@ docker compose up --build
 `examples/compose/relay.json` must get the real `ingest_key_sha256`. Ports
 are published on `127.0.0.1` only.
 
-## Preparing black-screen and image fallbacks
+## Preparing black-screen, image and video fallbacks
 
 Needs `data_dir` in the configuration and **FFmpeg with libx265** on the relay
 host (Debian/Ubuntu: `apt install ffmpeg`; set `ffmpeg_path` or `LSR_FFMPEG` if
@@ -224,7 +267,7 @@ while streaming, so the passthrough stays CPU-light.
    `<data_dir>/clips/<channel>/`.
 2. With no fallback configured, a black screen is prepared automatically about
    5 s later. Otherwise use the Fallback tab (or the API) to prepare a black
-   screen or upload a picture.
+   screen, upload a picture or upload a video.
 3. Clips are padded to the stream's bitrate: by default the input bitrate the
    relay measured, or set `fallback_pad_kbps` (0 turns padding off, up to
    12000).
@@ -233,6 +276,26 @@ Pictures are validated before decoding (PNG or JPEG, up to 20 MiB, 8192 pixels
 per side and 40 megapixels), decoded and scaled in Go, and FFmpeg only ever gets
 raw pixels the relay built, over a pipe, with a timeout. See
 [docs/architecture.md](docs/architecture.md) for how the clip is built.
+
+Videos are checked before they are accepted (the limits are one set of constants,
+`internal/fallbackgen/video.go`): up to 100 MB, 60 seconds (a longer video is
+refused, never cut short), a picture up to 4096 x 2304 and 120 frames per second,
+H.264, HEVC, VP8, VP9, AV1, MPEG-4, MPEG-2 or ProRes in an MP4, MOV, WebM, MKV or
+AVI file. The file is looked at by FFmpeg in a temporary private file with only
+the local-file protocol and only those container formats allowed (playlists and
+the like are never followed), the relay's own limits apply to the clip it makes
+(a peak rate at the stream's rate, so a minute of video stays far below the size
+limit), and nothing is offered before FFmpeg has decoded the finished pictures
+and every one matched what the encoder wrote. The video is scaled to fit the
+stream's picture with black bars (never cropped or stretched), converted to the
+stream's colours and frame rate, and made a whole number of keyframe intervals
+long (the last picture is held to fill the last one). The uploaded video's sound
+is kept: it is converted to AAC-LC at the stream's sample rate and channel count
+(so the player decodes it with the stream's own audio settings), cut or padded
+with silence to the length of the picture loop, and faded over 30 ms at both ends
+so the loop does not click where it starts over. A video with no sound track, or a
+stream whose audio is not AAC-LC mono or stereo, gets silence like the other
+prepared clips; the black screen and a picture are always silent.
 
 ## Twitch sign-in (optional)
 
@@ -285,11 +348,24 @@ does, with the same locks as before.
 
 ## OBS usage
 
-Planned; there is nothing to configure in your OBS yet. The intended setup:
+With OBS 32.2 or newer, everything is set in OBS's own settings window (no launch option,
+nothing hidden). In Settings, Stream choose **Twitch** as the Service and press **Connect
+Account**; set the Server to **Specify Custom Server...** and paste **your address** from the
+Connections tab (the relay's address with your relay key as a path, blurred until clicked);
+tick **Enable Enhanced Broadcasting**; in Settings, Output (Advanced, Streaming) tick
+**Twitch VOD Track** and choose its audio track. OBS keeps negotiating with Twitch itself
+every time you start, so Twitch decides on the day what it needs (server-side encoding or
+every rendition), and the relay passes on what OBS sends, with the fallback behind it.
 
-- keep the Twitch service with server "Auto";
-- put the relay credential in the stream key field;
-- launch OBS from a separate shortcut that adds `--config-url <relay URL>`.
+The first time OBS connects from a new address it is refused (OBS says it failed to
+connect) and the address shows up in the Getting Started steps on the Connections tab as a
+request, with how long ago it asked (the address itself is blurred until clicked). Approve
+it, press Start Streaming again, and from then on that address works for 30 days of use
+(each use renews it). The key sits in an address that OBS prints in its settings window
+and in its log, where a screenshot or a shared log can show it, so a key alone is not
+enough: an address nobody approved is refused. Two people in one home each have their own
+channel, key and list, so they do not get in each other's way. `ingest.require_address_approval`
+(default true) turns it off.
 
 No scenes, sources, encoders or profiles need to change. Your existing
 direct-to-Twitch setup remains the **rollback**: launch OBS normally.
@@ -367,7 +443,7 @@ anything.
   and long-running behaviour.
 - Fallback clips must match the live encoder configuration exactly. The relay
   records them through OBS or generates them from the encoder settings it
-  learned; a video upload is not built yet.
+  learned (black screen, a picture or an uploaded video; the video keeps its sound, and preparing it takes minutes).
 - A single VPS is a single point of failure. Input-outage protection is not
   infrastructure redundancy.
 - The race detector has not been run on Windows (it needs cgo); it is

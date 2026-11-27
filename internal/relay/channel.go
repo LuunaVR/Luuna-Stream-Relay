@@ -15,11 +15,24 @@ import (
 
 // Config tunes one channel. Zero values are replaced by defaults.
 type Config struct {
+	// AutoStart starts the broadcast (it is the same as Start with the channel's target). The
+	// channel calls it when OBS has connected and its stream is usable and Start With OBS is on;
+	// nil means the channel never starts by itself.
+	AutoStart func() error
 	// Delay is the output latency budget used to absorb input jitter and to
 	// hide stall detection. Initial candidate 2 s; must exceed StallTimeout.
 	Delay time.Duration
-	// StallTimeout: no input video for this long counts as a stall.
+	// StallTimeout: no input video for this long counts as a stall. Zero means
+	// automatic: three quarters of the buffer, but at least a second, so a small
+	// buffer does not turn every hiccup into a fallback.
 	StallTimeout time.Duration
+	// MaxInputBps is the most the input may send, averaged over a few seconds,
+	// before it is disconnected. Zero (and anything above) means
+	// MaxInputBitsPerSecond, 20 Mbps, the absolute limit.
+	MaxInputBps float64
+	// InputLimitWindow is how many seconds the input's bitrate is averaged over for
+	// that limit (default 5).
+	InputLimitWindow int
 	// ReturnStable: input must be continuously healthy this long before the
 	// relay switches back from fallback (anti-flapping).
 	ReturnStable time.Duration
@@ -56,7 +69,11 @@ type Config struct {
 	// ClipDir is where recorded fallback clips are stored (one channel's
 	// folder). Empty disables recording.
 	ClipDir string
-	// MinClipSeconds is the shortest recording accepted (default 15 s).
+	// ClipReady, when set, is called (in the background) after a fallback clip was written to
+	// ClipDir, with the clip's source ("black", "image", "video" or "recorded"): the place to make
+	// the kept 480p preview of it. A preview that is asked for and missing calls it too.
+	ClipReady func(dir, source string)
+	// MinClipSeconds is the shortest recording accepted (default 1 s).
 	MinClipSeconds int
 	// MaxClipBytes bounds a recorded or loaded clip (default 256 MiB).
 	MaxClipBytes int
@@ -81,7 +98,13 @@ func (c Config) withDefaults() Config {
 		c.Delay = 2 * time.Second
 	}
 	if c.StallTimeout == 0 {
-		c.StallTimeout = c.Delay * 3 / 4
+		c.StallTimeout = autoStallTimeout(c.Delay)
+	}
+	if c.MaxInputBps <= 0 || c.MaxInputBps > MaxInputBitsPerSecond {
+		c.MaxInputBps = MaxInputBitsPerSecond
+	}
+	if c.InputLimitWindow <= 0 {
+		c.InputLimitWindow = defaultInputLimitWindow
 	}
 	if c.ReturnStable == 0 {
 		c.ReturnStable = 3 * time.Second
@@ -174,6 +197,10 @@ type segment struct {
 	cut        bool  // segment is ending
 	cutSeq     uint64
 	player     *clipPlayer
+	// finishing is set once OBS is ready to take over while Finish Fallback Video is on: the
+	// video's run number finishLoop is then played to its end before the stream goes back.
+	finishing  bool
+	finishLoop int64
 	margins    []float64
 	lastAdjust time.Time
 	pres       presentation
@@ -213,8 +240,14 @@ func (p *presentation) complete(frameDur float64) bool {
 }
 
 type ingestState struct {
-	handle           *IngestHandle
-	connected        bool
+	handle    *IngestHandle
+	connected bool
+	// endedClean: OBS stopped on purpose (it said so before it closed), as opposed to a
+	// crash, a freeze or a lost connection. The broadcast ends too, once the video already
+	// held in the buffer has gone out; any other ending is covered by the fallback.
+	endedClean       bool
+	autoUntil        time.Time // keep trying to start with OBS until then (zero: not wanted)
+	autoTried        time.Time
 	lb               *layoutBuilder
 	problem          string
 	problemSeq       uint64
@@ -283,8 +316,17 @@ type Stats struct {
 
 // Channel is one streamer's relay: one input, one outgoing session.
 type Channel struct {
-	id  string
-	cfg Config
+	credMu         sync.Mutex   // guards cred
+	cred           string       // see IngestCredential
+	stallAuto      bool         // the stall timeout follows the buffer (it was not configured)
+	preview        *PreviewFeed // set only while a preview is open
+	autoStarting   bool         // a start with OBS is being made
+	lastBurstNote  time.Time
+	inputBurstSaid bool      // this session was told that OBS itself sends the bursts
+	inRates        []float64 // the last few seconds of input bitrate, for the limit
+	inputNotice    string
+	id             string
+	cfg            Config
 
 	cmds      chan command
 	ingestCh  chan ingestMsg
@@ -328,15 +370,21 @@ type Channel struct {
 	stats           Stats
 	events          []Event
 	rateIn, rateOut float64
-	rateAt          time.Time
-	rateInBase      uint64
-	rateOutBase     uint64
+	// rateIn2 and rateOut2 are what the page shows: the last two seconds averaged. A
+	// keyframe is several times the size of the other frames, so single seconds swing
+	// between light and heavy every GOP (2 s) even on a steady stream; the second-by-second
+	// numbers (rateIn, rateOut) stay for the limits and the burst notes.
+	rateIn2, rateOut2 float64
+	rateAt            time.Time
+	rateInBase        uint64
+	rateOutBase       uint64
 }
 
 // NewChannel creates and starts a channel loop.
 func NewChannel(id string, cfg Config) *Channel {
 	c := &Channel{
 		id:         id,
+		stallAuto:  cfg.StallTimeout == 0,
 		cfg:        cfg.withDefaults(),
 		cmds:       make(chan command),
 		ingestCh:   make(chan ingestMsg, 2048),
@@ -398,6 +446,7 @@ func (c *Channel) run() {
 	for {
 		select {
 		case <-c.quit:
+			c.closePreview()
 			if c.out.pub != nil {
 				close(c.out.pub.stop)
 			}
@@ -443,6 +492,7 @@ type IngestHandle struct {
 	evictedCh  chan struct{}
 	evictOnce  sync.Once
 	onEvict    func()
+	clean      bool // OBS ended the stream on purpose, see ingestState.endedClean
 }
 
 func (h *IngestHandle) evict() {
@@ -459,11 +509,27 @@ func (h *IngestHandle) evict() {
 // connected and healthy, the new one is rejected; a stalled input (e.g. a
 // half-open connection after an OBS crash) is replaced.
 func (c *Channel) AttachIngest(onEvict func()) (*IngestHandle, error) {
+	return c.AttachIngestWith("", onEvict)
+}
+
+// IngestCredential is the publish name the encoder that is (or last was) connected used, when
+// it was a credential issued by the destination (Twitch's, for an OBS that negotiated with
+// Twitch itself), or "" when the encoder used the relay's own key. The outgoing connection is
+// made with it, so the destination sees the session OBS negotiated. It is secret.
+func (c *Channel) IngestCredential() string {
+	c.credMu.Lock()
+	defer c.credMu.Unlock()
+	return c.cred
+}
+
+// AttachIngestWith is AttachIngest for an encoder that published with a credential from the
+// destination (see IngestCredential). It is kept only if the connection is accepted.
+func (c *Channel) AttachIngestWith(credential string, onEvict func()) (*IngestHandle, error) {
 	var h *IngestHandle
 	var err error
 	derr := c.do(func(now time.Time) {
 		if c.ing.handle != nil && c.ing.connected {
-			silent := c.ing.lastVideoArrival.IsZero() && now.Sub(c.ing.connectedAt) > c.cfg.StallTimeout
+			silent := c.ing.lastVideoArrival.IsZero() && now.Sub(c.ing.connectedAt) > c.stallTimeout()
 			if !c.ing.stalled && !silent {
 				err = ErrIngestBusy
 				return
@@ -488,6 +554,14 @@ func (c *Channel) AttachIngest(onEvict func()) (*IngestHandle, error) {
 			connectedAt: now,
 			lossFrom:    now,
 		}
+		if c.cfg.AutoStart != nil {
+			c.ing.autoUntil = now.Add(autoStartWindow) // each new OBS connection gets one go
+		}
+		c.credMu.Lock()
+		c.cred = credential
+		c.credMu.Unlock()
+		c.inputNotice, c.inRates = "", nil
+		c.endInputPreview()
 		c.event(now, "input connected")
 		c.resetObserver()
 	})
@@ -562,10 +636,31 @@ func (h *IngestHandle) Close() {
 	_ = h.c.do(func(now time.Time) {
 		if h.c.ing.handle == h && h.c.ing.connected {
 			h.c.ing.connected = false
-			h.c.event(now, "input disconnected")
+			h.c.endInputPreview()
 			h.c.abortRecording("OBS disconnected during the recording", now)
+			if h.clean {
+				h.c.ing.endedClean = true
+				h.c.event(now, "OBS stopped the stream")
+				// Not live yet (still connecting, or the destination dropped and it is
+				// reconnecting): there is nothing buffered to send, so end it now. A live
+				// broadcast ends when its buffered video is out (see runIngest).
+				if h.c.out.state == OutputConnecting || h.c.out.state == OutputReconnecting {
+					h.c.stopOutput(now, "OBS stopped the stream")
+				}
+				return
+			}
+			h.c.event(now, "input disconnected")
 		}
 	})
+}
+
+// CloseClean is Close for an encoder that ended the stream on purpose (it sent the end of
+// stream before closing), as OBS does when Stop Streaming is pressed. The broadcast then
+// ends too, once the video already buffered has gone out; a crash, a freeze or a lost
+// connection is not this, and the fallback keeps the stream going.
+func (h *IngestHandle) CloseClean() {
+	h.clean = true
+	h.Close()
 }
 
 func (c *Channel) onIngest(m ingestMsg, now time.Time) {
@@ -608,11 +703,14 @@ func (c *Channel) onIngest(m ingestMsg, now time.Time) {
 		c.ing.lastByTrack = map[media.TrackKey]time.Time{}
 	}
 	c.ing.lastByTrack[p.Info.TrackKey()] = now
+	if c.preview != nil && c.preview.FromInput {
+		c.previewOfferInput(p)
+	}
 	if c.rec != nil {
 		c.feedRecording(p, now)
 	}
 	if p.Info.Kind == media.KindVideo {
-		if c.ing.stalled || (!c.ing.lastVideoArrival.IsZero() && now.Sub(c.ing.lastVideoArrival) > c.cfg.StallTimeout) {
+		if c.ing.stalled || (!c.ing.lastVideoArrival.IsZero() && now.Sub(c.ing.lastVideoArrival) > c.stallTimeout()) {
 			c.ing.stableSince = now
 		}
 		if c.ing.stalled {
@@ -723,6 +821,7 @@ func (c *Channel) start(t publish.Target, now time.Time) error {
 		pubSeq:       c.out.pubSeq,
 	}
 	c.seg = segment{kind: SourceNone}
+	c.endInputPreview() // the stream has its own timeline; the viewer is moved over
 	c.beginSession(now)
 	c.spawnPublisher(now)
 	c.event(now, "outgoing session starting (%s mode)", authorized.Mode)
@@ -753,6 +852,7 @@ func (c *Channel) stopOutput(now time.Time, reason string) {
 	if c.out.pub != nil {
 		close(c.out.pub.stop)
 	}
+	c.closePreview()
 	c.out = outputState{state: OutputIdle, pubSeq: c.out.pubSeq}
 	c.seg = segment{kind: SourceNone}
 	c.fallbackSince, c.outageRefreshed = time.Time{}, time.Time{}
@@ -774,6 +874,7 @@ func (c *Channel) SetManualFallback(on bool) error {
 func (c *Channel) SetClip(clip *Clip) error {
 	return c.do(func(now time.Time) {
 		c.clip = clip
+		c.endClipPreview()
 		c.event(now, "fallback clip loaded")
 	})
 }
@@ -845,9 +946,10 @@ func (c *Channel) sendHeaders() {
 
 func (c *Channel) tick(now time.Time) {
 	c.updateRates(now)
+	c.maybeAutoStart(now)
 	c.maybeAutoBlack(now)
 	if c.ing.connected && !c.ing.lastVideoArrival.IsZero() && !c.ing.stalled &&
-		now.Sub(c.ing.lastVideoArrival) > c.cfg.StallTimeout {
+		now.Sub(c.ing.lastVideoArrival) > c.stallTimeout() {
 		c.ing.stalled = true
 		c.event(now, "input stalled")
 	}
@@ -872,11 +974,60 @@ func (c *Channel) tick(now time.Time) {
 		case SourceFallback:
 			c.runFallback(now)
 		}
+		// While the stream is held on the fallback on purpose and OBS looks fine again, this is not
+		// an outage: OBS is there, so the countdown that ends an abandoned stream does not run.
+		if (c.holdingFallback(now) || c.finishHolding()) && c.ingestUsable() {
+			c.outageRefreshed = now
+		}
 		if c.outageActive() && now.Sub(c.outageStart()) > c.outageLimit() {
 			c.stopOutput(now, fmt.Sprintf("the outage limit was reached (%s without the input)", c.outageLimitText()))
 		}
 	}
 	c.trimBuffer(now)
+}
+
+// autoStartWindow is how long the channel keeps trying to start the broadcast after OBS connects
+// (the fallback may still be being prepared, or the destination slow to answer).
+const autoStartWindow = 90 * time.Second
+
+// maybeAutoStart starts the broadcast when OBS has just started streaming to the relay: once
+// per OBS connection, when its stream is usable, nothing is running yet and Start With OBS is on.
+func (c *Channel) maybeAutoStart(now time.Time) {
+	i := &c.ing
+	if c.cfg.AutoStart == nil || i.autoUntil.IsZero() || c.autoStarting || !i.connected {
+		return
+	}
+	if now.After(i.autoUntil) || c.out.state != OutputIdle || !c.settings.StartWithOBSOn() {
+		if c.out.state != OutputIdle || now.After(i.autoUntil) {
+			i.autoUntil = time.Time{} // started (by hand, or by us), or too late: this connection is done with
+		}
+		return
+	}
+	if !c.ingestUsable() || now.Sub(i.autoTried) < time.Second {
+		return
+	}
+	i.autoTried = now
+	c.autoStarting = true
+	start, gen := c.cfg.AutoStart, i.gen
+	go func() {
+		err := start()
+		_ = c.do(func(now time.Time) {
+			c.autoStarting = false
+			if c.ing.gen != gen {
+				return
+			}
+			switch {
+			case err == nil:
+				c.ing.autoUntil = time.Time{}
+				c.event(now, "started with OBS")
+			case errors.Is(err, ErrNoFallback), errors.Is(err, ErrNoInput):
+				// not ready yet (the fallback is still being prepared): try again
+			default:
+				c.ing.autoUntil = time.Time{}
+				c.event(now, "could not start with OBS: %s", err.Error())
+			}
+		})
+	}()
 }
 
 func (c *Channel) updateRates(now time.Time) {
@@ -885,10 +1036,14 @@ func (c *Channel) updateRates(now time.Time) {
 		return
 	}
 	if el := now.Sub(c.rateAt); el >= time.Second {
+		prevIn, prevOut := c.rateIn, c.rateOut
 		c.rateIn = float64(c.stats.InBytes-c.rateInBase) * 8 / el.Seconds()
 		c.rateOut = float64(c.stats.OutBytes-c.rateOutBase) * 8 / el.Seconds()
+		c.rateIn2, c.rateOut2 = (c.rateIn+prevIn)/2, (c.rateOut+prevOut)/2
 		c.rateInBase, c.rateOutBase, c.rateAt = c.stats.InBytes, c.stats.OutBytes, now
 		c.hist.add(now, c.rateIn, c.rateOut)
+		c.checkOutputBurst(now)
+		c.checkInputLimit(now)
 	}
 }
 
@@ -923,7 +1078,7 @@ func (c *Channel) startSegment(now time.Time) {
 			c.startIngest(idx, now)
 			return
 		}
-		if now.Sub(c.ing.stableSince) < c.cfg.Delay*2 {
+		if now.Sub(c.ing.stableSince) < c.idrWait() {
 			return // wait for the input's next keyframe
 		}
 	}
@@ -946,14 +1101,14 @@ func (c *Channel) findIngestIDR(now, notBefore time.Time) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	earliest := now.Add(-c.cfg.Delay - 50*time.Millisecond)
+	earliest := now.Add(-c.delay() - 50*time.Millisecond)
 	newest, haveNewest := int64(0), false
 	for _, p := range c.buf {
 		if p.Gen == c.ing.gen && p.IsVideoFrame() && p.Info.TrackKey() == primary && (!haveNewest || p.DTS > newest) {
 			newest, haveNewest = p.DTS, true
 		}
 	}
-	maxLead := (c.cfg.Delay + ingestLeadSlack).Milliseconds()
+	maxLead := (c.delay() + ingestLeadSlack).Milliseconds()
 	for i, p := range c.buf {
 		if p.Arrival.Before(notBefore) || p.Arrival.Before(earliest) {
 			continue
@@ -1011,7 +1166,7 @@ func (c *Channel) startIngest(idx int, now time.Time) {
 
 	offset := c.continuityOffset(p.DTS, p.PTS())
 	outDTS := p.DTS + offset
-	notBefore := p.Arrival.Add(c.cfg.Delay)
+	notBefore := p.Arrival.Add(c.delay())
 	if notBefore.Before(now) {
 		notBefore = now
 	}
@@ -1066,7 +1221,7 @@ func (c *Channel) runIngest(now time.Time) {
 		if c.isPrimary(p) && !c.ing.lagging {
 			// A frame released far later than its schedule: the input has been
 			// falling behind (a slow link), even though video is still arriving.
-			lagLimit := c.cfg.StallTimeout
+			lagLimit := c.stallTimeout()
 			if c.outagesOnly() {
 				lagLimit = max(lagLimit, c.cfg.OutagesOnlyLag) // only real outages switch
 			}
@@ -1082,6 +1237,10 @@ func (c *Channel) runIngest(now time.Time) {
 		}
 	}
 	if s.cut && !c.hasPending(s) {
+		if c.ing.endedClean && !c.ing.connected {
+			c.stopOutput(now, "OBS stopped the stream")
+			return
+		}
 		c.startFallback(now)
 	}
 }
@@ -1146,7 +1305,7 @@ func (c *Channel) adaptDrift(s *segment, p *Packet, now time.Time) {
 	s.lastAdjust = now
 	sorted := slices.Clone(s.margins)
 	slices.Sort(sorted)
-	errMs := sorted[len(sorted)/2] - float64(c.cfg.Delay.Milliseconds())
+	errMs := sorted[len(sorted)/2] - float64(c.delay().Milliseconds())
 	adj := math.Max(-2, math.Min(2, errMs))
 	s.wallAnchor = s.wallAnchor.Add(-time.Duration(adj * float64(time.Millisecond)))
 }
@@ -1216,8 +1375,25 @@ func (c *Channel) runFallback(now time.Time) {
 		}
 		s.player.advance()
 	}
-	if c.manual || !c.ingestUsable() || now.Sub(c.ing.stableSince) < c.cfg.ReturnStable {
+	if c.manual || c.holdingFallback(now) || !c.ingestUsable() || now.Sub(c.ing.stableSince) < c.cfg.ReturnStable {
+		s.finishing = false // not ready (again): a later return starts a new wait
 		return
+	}
+	// Finish Fallback Video: OBS is ready, but a recorded or uploaded video that is playing is
+	// played to its end first (the run that is playing when OBS became ready, however far in).
+	if c.settings.FinishFallbackVideo && finishableClip(s.player.clip) {
+		if !s.finishing {
+			s.finishing, s.finishLoop = true, s.player.loop
+			if s.player.idx == 0 {
+				s.finishLoop-- // a run has just ended and the next has not begun: nothing to finish
+			}
+			if s.player.loop <= s.finishLoop {
+				c.event(now, "OBS is back, finishing the fallback video first")
+			}
+		}
+		if s.player.loop <= s.finishLoop {
+			return
+		}
 	}
 	if !s.pres.complete(c.out.frameDur) {
 		return // finish the current mini-GOP first (at most a few frames)
@@ -1226,7 +1402,7 @@ func (c *Channel) runFallback(now time.Time) {
 	if !ok {
 		return
 	}
-	if now.Before(c.buf[idx].Arrival.Add(c.cfg.Delay)) {
+	if now.Before(c.buf[idx].Arrival.Add(c.delay())) {
 		return // keep the latency budget: wait until the IDR is due
 	}
 	c.startIngest(idx, now)
@@ -1295,6 +1471,9 @@ func (c *Channel) emit(p *Packet, outDTS int64, now time.Time) bool {
 	c.out.started = true
 	c.out.lastDTS[k] = outDTS
 	c.stats.OutBytes += uint64(len(p.Body))
+	if c.preview != nil {
+		c.previewOffer(k, p, outDTS)
+	}
 	if k.Kind == media.KindVideo {
 		pts := outDTS + int64(p.Info.CTS)
 		if pts > c.out.maxVideoPTS {
@@ -1316,7 +1495,7 @@ func (c *Channel) popFront() {
 
 func (c *Channel) trimBuffer(now time.Time) {
 	active := c.out.state == OutputLive && c.seg.kind == SourceIngest
-	retain := c.cfg.Delay + 4*time.Second
+	retain := c.delay() + 4*time.Second
 	for len(c.buf) > 0 {
 		p := c.buf[0]
 		if c.bufBytes > c.cfg.MaxBufferBytes {
@@ -1353,24 +1532,29 @@ type TrackStatus struct {
 // Status is a point-in-time snapshot for UIs and diagnostics. Values that
 // are not measured are reported as zero/empty, never estimated.
 type Status struct {
-	Channel        string       `json:"channel"`
-	Output         OutputState  `json:"output"`
-	Mode           publish.Mode `json:"mode,omitempty"`
-	Source         SourceKind   `json:"source"`
-	LiveSince      *time.Time   `json:"liveSince,omitempty"`
-	FallbackSince  *time.Time   `json:"fallbackSince,omitempty"`
-	ManualFallback bool         `json:"manualFallback"`
-	InputConnected bool         `json:"inputConnected"`
-	InputStalled   bool         `json:"inputStalled"`
-	InputBehind    bool         `json:"inputBehind"`
-	InputLossy     bool         `json:"inputLossy"` // too many frames are missing, so the fallback plays
+	Channel       string       `json:"channel"`
+	Output        OutputState  `json:"output"`
+	Mode          publish.Mode `json:"mode,omitempty"`
+	Source        SourceKind   `json:"source"`
+	LiveSince     *time.Time   `json:"liveSince,omitempty"`
+	FallbackSince *time.Time   `json:"fallbackSince,omitempty"`
+	// FallbackHold is set while the streamer's minimum fallback time keeps the stream on the fallback.
+	FallbackHold   *FallbackHold `json:"fallbackHold,omitempty"`
+	ManualFallback bool          `json:"manualFallback"`
+	InputConnected bool          `json:"inputConnected"`
+	InputStalled   bool          `json:"inputStalled"`
+	InputBehind    bool          `json:"inputBehind"`
+	InputLossy     bool          `json:"inputLossy"` // too many frames are missing, so the fallback plays
 	// InputMissingPercent is the share of the stream's normal frames that did not
 	// arrive over the last few seconds; null until measurable.
-	InputMissingPercent *float64      `json:"inputMissingPercent"`
-	InputProblem        string        `json:"inputProblem,omitempty"`
-	FallbackLoaded      bool          `json:"fallbackLoaded"`
-	FallbackProblem     string        `json:"fallbackProblem,omitempty"`
-	Tracks              []TrackStatus `json:"tracks,omitempty"`
+	InputMissingPercent *float64 `json:"inputMissingPercent"`
+	InputProblem        string   `json:"inputProblem,omitempty"`
+	// InputNotice says why the input was disconnected by the relay (its bitrate was
+	// above the limit); empty once a new input connects.
+	InputNotice     string        `json:"inputNotice,omitempty"`
+	FallbackLoaded  bool          `json:"fallbackLoaded"`
+	FallbackProblem string        `json:"fallbackProblem,omitempty"`
+	Tracks          []TrackStatus `json:"tracks,omitempty"`
 	// InputFPS is the video frame rate measured from the input's timestamps;
 	// null until enough frames have been seen.
 	InputFPS *float64 `json:"inputFps"`
@@ -1409,13 +1593,14 @@ func (c *Channel) Status() (Status, error) {
 			InputBehind:    c.ing.lagging,
 			InputLossy:     c.ing.lossy,
 			InputProblem:   c.ing.problem,
+			InputNotice:    c.inputNotice,
 			FallbackLoaded: c.clip != nil,
-			InputBitrate:   c.rateIn,
-			OutputBitrate:  c.rateOut,
+			InputBitrate:   c.rateIn2,
+			OutputBitrate:  c.rateOut2,
 			BufferedBytes:  c.bufBytes,
 			Stats:          c.stats,
 			Events:         slices.Clone(c.events),
-			DelayBudgetMs:  c.cfg.Delay.Milliseconds(),
+			DelayBudgetMs:  c.delay().Milliseconds(),
 		}
 		if fd := c.ingestFrameDuration(); fd > 0 {
 			fps := 1000 / fd
@@ -1435,6 +1620,7 @@ func (c *Channel) Status() (Status, error) {
 			st.InputMissingPercent = &m
 		}
 		st.Outage = c.outageStatus(now)
+		st.FallbackHold = c.fallbackHoldStatus(now)
 		st.Session = c.sessionStatus(now)
 		if !c.out.liveSince.IsZero() {
 			t := c.out.liveSince

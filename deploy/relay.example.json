@@ -1,9 +1,9 @@
 {
   "ingest": {
     "listen": "0.0.0.0:1936",
-    "public_url": "rtmps://relay.example.net:1936/app",
-    "tls_cert_file": "/caddy-data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/relay.example.net/relay.example.net.crt",
-    "tls_key_file": "/caddy-data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/relay.example.net/relay.example.net.key",
+    "public_url": "rtmps://x7k2m9qp4d.example.net:41936/app",
+    "tls_cert_file": "/caddy-data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.example.net/wildcard_.example.net.crt",
+    "tls_key_file": "/caddy-data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/wildcard_.example.net/wildcard_.example.net.key",
     "max_conns": 16
   },
   "control": {
@@ -16,7 +16,7 @@
   "twitch": {
     "client_id": "REPLACE_WITH_THE_CLIENT_ID_FROM_THE_TWITCH_DEVELOPER_CONSOLE",
     "client_secret_file": "/etc/luuna-relay/secrets/twitch-client-secret",
-    "redirect_url": "https://relay.example.net/auth/twitch/callback",
+    "redirect_url": "https://x7k2m9qp4d.example.net:47213/auth/twitch/callback",
     "encryption_key_file": "/etc/luuna-relay/secrets/account-encryption.key",
     "admin_user_ids": ["REPLACE_WITH_YOUR_NUMERIC_TWITCH_USER_ID"]
   },

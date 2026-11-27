@@ -80,6 +80,22 @@ func bucketRates(samples []rateSample, step int) History {
 	return h
 }
 
+// smoothRates averages each second with the one before it (a trailing two-second
+// window). A keyframe is several times the size of the other frames, so single seconds
+// swing between light and heavy every two seconds even on a steady stream; two seconds
+// is one GOP and reads as the steady rate the encoder is held to.
+func smoothRates(samples []rateSample) []rateSample {
+	out := make([]rateSample, len(samples))
+	for i, s := range samples {
+		out[i] = s
+		if i > 0 {
+			out[i].in = (s.in + samples[i-1].in) / 2
+			out[i].out = (s.out + samples[i-1].out) / 2
+		}
+	}
+	return out
+}
+
 // History returns the bitrate of the last seconds seconds (at most six hours),
 // averaged into at most maxPoints equal steps.
 func (c *Channel) History(seconds, maxPoints int) (History, error) {
@@ -88,7 +104,7 @@ func (c *Channel) History(seconds, maxPoints int) (History, error) {
 	var h History
 	err := c.do(func(now time.Time) {
 		step := max(1, (seconds+maxPoints-1)/maxPoints)
-		h = bucketRates(c.hist.since(now.Add(-time.Duration(seconds)*time.Second)), step)
+		h = bucketRates(smoothRates(c.hist.since(now.Add(-time.Duration(seconds)*time.Second))), step)
 		if h.To.IsZero() {
 			h.To = now
 		}

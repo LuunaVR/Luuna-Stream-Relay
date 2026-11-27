@@ -126,3 +126,45 @@ func TestServerConfigCompletesAHandshakeAndRefusesOldTLS(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestOnlyAClientAskingForTheRightNameIsAnswered(t *testing.T) {
+	c, k := newPair(t, t.TempDir())
+	r := New(c, k)
+	r.RequireServerName("Localhost.")
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", r.ServerConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				if tc, ok := conn.(*tls.Conn); ok && tc.Handshake() == nil {
+					_, _ = conn.Write([]byte("hello"))
+				}
+			}()
+		}
+	}()
+	dial := func(name string) (*tls.Conn, error) {
+		return tls.Dial("tcp", ln.Addr().String(), &tls.Config{ServerName: name, InsecureSkipVerify: true}) //nolint:gosec // a throwaway local certificate
+	}
+	if conn, err := dial("localhost"); err != nil {
+		t.Fatalf("the right name was refused: %v", err)
+	} else {
+		conn.Close()
+	}
+	// Another name, and no name at all (a connection by address), get nothing: no certificate is shown.
+	for _, name := range []string{"example.net", ""} {
+		conn, err := dial(name)
+		if err == nil {
+			state := conn.ConnectionState()
+			conn.Close()
+			t.Fatalf("name %q was answered (certificates shown: %d)", name, len(state.PeerCertificates))
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -29,6 +30,11 @@ type Reloader struct {
 	certFile, keyFile string
 	now               func() time.Time
 
+	// serverName, when set, is the only name a client may ask for (SNI). A client that asks
+	// for another name, or none (a scan by address), gets no certificate and no handshake,
+	// so the certificate, and the name in it, is never shown to someone who does not know it.
+	serverName string
+
 	mu      sync.Mutex
 	cert    *tls.Certificate
 	modCert time.Time
@@ -41,8 +47,19 @@ func New(certFile, keyFile string) *Reloader {
 	return &Reloader{certFile: certFile, keyFile: keyFile, now: time.Now}
 }
 
+// RequireServerName makes the reloader answer only clients that ask for this name.
+func (r *Reloader) RequireServerName(name string) {
+	r.serverName = strings.ToLower(strings.TrimSuffix(name, "."))
+}
+
+// ErrWrongName is returned for a client that did not ask for the required name.
+var ErrWrongName = errors.New("certreload: the client did not ask for this server's name")
+
 // GetCertificate implements tls.Config.GetCertificate.
-func (r *Reloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (r *Reloader) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if r.serverName != "" && (hello == nil || strings.ToLower(strings.TrimSuffix(hello.ServerName, ".")) != r.serverName) {
+		return nil, ErrWrongName
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()

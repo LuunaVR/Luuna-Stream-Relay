@@ -45,7 +45,7 @@
 
   function renderEvents(st) {
     const ev = ((st && st.events) || []).slice(-20).reverse();
-    $('events').replaceChildren(...(ev.length ? ev.map((e) => h('li', {}, h('time', { text: LSR.fmtClock(e.time) }), h('span', { text: e.message.charAt(0).toUpperCase() + e.message.slice(1) }))) : [h('li', { class: 'muted', text: 'Nothing yet' })]));
+    $('events').replaceChildren(...(ev.length ? ev.map((e) => h('li', {}, h('time', { text: LSR.fmtClock(e.time) }), h('span', { text: LSR.cap(e.message.charAt(0).toUpperCase() + e.message.slice(1)) }))) : [h('li', { class: 'muted', text: 'Nothing yet' })]));
   }
 
   // Tools: things that are rarely needed, kept out of the way.
@@ -61,8 +61,48 @@
     const live = st && st.output !== 'idle';
     const on = !!(st && st.manualFallback);
     setSwitch('fb', on, !live || S.busy || S.unreachable,
-      live ? (on ? 'On: the fallback video is being sent. Off returns the stream to OBS' : 'Off: viewers see OBS. On sends the fallback video now') : 'Only while the stream is running');
+      live ? (on ? 'On: The fallback video is being sent. Off returns the stream to OBS' : 'Off: Viewers see OBS. On sends the fallback video now') : 'Only while the stream is running');
   }
+
+  // Buffer: how long the relay holds the video before sending it on. 0 gives the least
+  // delay (for games where chat plays, say) and still has the fallback if OBS drops.
+  const bufText = (s) => s.toFixed(1) + ' s';
+  const fillRange = (range) => range.style.setProperty('--fill', ((range.value - range.min) / (range.max - range.min)) * 100 + '%');
+  function bufferNote(sec) {
+    if (sec === 0) return 'No buffer: The least delay. A stall shows for a moment before the fallback takes over';
+    if (sec < 1) return 'Small buffer: Low delay, less protection from short stalls';
+    return '';
+  }
+  function renderBuffer(st) {
+    const loaded = S.settings && S.settingsFor === S.channel;
+    const live = st && st.output !== 'idle';
+    const range = $('bufRange');
+    range.disabled = !loaded || live || S.busy || S.unreachable;
+    if (loaded && document.activeElement !== range) {
+      const sec = S.settings.bufferMs / 1000;
+      range.value = String(sec);
+      setText('bufValue', bufText(sec));
+      setText('bufNote', live ? 'Stop the stream to change this' : bufferNote(sec));
+      fillRange(range);
+    } else if (live) {
+      setText('bufNote', 'Stop the stream to change this');
+    }
+    if (!loaded) A.loadSettings().then((ok) => { if (ok) renderBuffer(S.status); });
+  }
+  $('bufRange').oninput = () => {
+    const sec = Number($('bufRange').value);
+    setText('bufValue', bufText(sec));
+    setText('bufNote', bufferNote(sec));
+    fillRange($('bufRange'));
+  };
+  $('bufRange').onchange = () => {
+    // Read the value now: A.act redraws the page first, which puts the slider back to the saved value.
+    const sec = Number($('bufRange').value);
+    return A.act(async () => {
+      const d = await A.saveSettings({ bufferMs: Math.round(sec * 1000) });
+      if (d) LSR.toast('Buffer set to ' + bufText(d.bufferMs / 1000));
+    });
+  };
 
   // Test Broadcast: on (the default) Start sends a private Twitch test; off, it goes
   // live for real. Only where the relay allows going live, and not mid-stream.
@@ -96,6 +136,44 @@
   $('tbOn').onclick = () => setTestBroadcast(true);
   $('tbOff').onclick = () => setTestBroadcast(false);
 
+  // Start With OBS: pressing Start Streaming in OBS starts the broadcast too (the default).
+  function renderStartWithObs() {
+    const loaded = S.settings && S.settingsFor === S.channel;
+    const on = loaded ? S.settings.startWithObs !== false : true;
+    setSwitch('sw', on, !loaded || S.busy || S.unreachable,
+      on ? 'On: the broadcast starts by itself when you press Start Streaming in OBS. Turn it off to press Start Stream here yourself'
+        : 'Off: press Start Stream here (or in the dock) when OBS is streaming');
+  }
+  const setStartWithObs = (want) => () => {
+    const on = !(S.settings && S.settings.startWithObs === false);
+    if (want === on) return;
+    return A.act(async () => {
+      const d = await A.saveSettings({ startWithObs: want });
+      if (d) LSR.toast(want ? 'The broadcast starts when OBS starts' : 'Press Start Stream here to start');
+    });
+  };
+  $('swOn').onclick = setStartWithObs(true);
+  $('swOff').onclick = setStartWithObs(false);
+
+  // Finish Fallback Video: a recorded or uploaded video is played to its end before the stream goes
+  // back to OBS, even if OBS is fine again part-way through (off by default).
+  function renderFinishVideo() {
+    const loaded = S.settings && S.settingsFor === S.channel;
+    const on = !!(loaded && S.settings.finishFallbackVideo);
+    setSwitch('ff', on, !loaded || S.busy || S.unreachable,
+      on ? 'On: your fallback video plays to its end before the stream goes back to OBS. It applies at once, even while you are live'
+        : 'Off: the stream goes back to OBS as soon as it is stable, even in the middle of the video');
+  }
+  const setFinishVideo = (want) => () => {
+    if (want === !!(S.settings && S.settings.finishFallbackVideo)) return;
+    return A.act(async () => {
+      const d = await A.saveSettings({ finishFallbackVideo: want });
+      if (d) LSR.toast(want ? 'The fallback video plays to its end first' : 'Goes back to OBS as soon as it is stable');
+    });
+  };
+  $('ffOn').onclick = setFinishVideo(true);
+  $('ffOff').onclick = setFinishVideo(false);
+
   const forceFallback = (active) => () => {
     if (!!(S.status && S.status.manualFallback) === active) return;
     return A.act(async () => {
@@ -106,5 +184,5 @@
   $('fbOn').onclick = forceFallback(true);
   $('fbOff').onclick = forceFallback(false);
 
-  A.tab('advanced', { render: (st) => { renderTools(st); renderTestBroadcast(st); renderTracks(st); renderCounters(st); renderStream(); renderEvents(st); } });
+  A.tab('advanced', { render: (st) => { renderTools(st); renderTestBroadcast(st); renderStartWithObs(); renderFinishVideo(); renderBuffer(st); renderTracks(st); renderCounters(st); renderStream(); renderEvents(st); } });
 })();

@@ -16,35 +16,59 @@
   </section>
 
   <section id="dMain" class="stack" hidden>
-    <div class="head">
-      <i id="dDot" class="dot off"></i>
-      <b id="dState" data-tip="">Connecting</b>
-      <span id="dSub" class="muted num"></span>
-      <span id="dMode" class="chip" data-tip="">-</span>
+
+    <!-- State, time and the last minute of bitrate -->
+    <div class="hero" id="dHero">
+      <div class="top">
+        <i id="dDot" class="dot off"></i>
+        <b id="dState" class="state" data-tip="">Connecting</b>
+        <span id="dMode" class="pill" data-tip="">-</span>
+      </div>
+      <div id="dSub" class="timer num"></div>
+      <div class="spark">
+        <canvas id="dSpark" aria-label="Bitrate over the last minute"></canvas>
+      </div>
+      <div class="stats num">
+        <span class="st in" data-tip="Bitrate from OBS"><i></i>In <b id="nIn">0</b></span>
+        <span class="st out" data-tip="Bitrate to the destination"><i></i>Out <b id="nOut">0</b></span>
+        <span class="st fps" data-tip="Frame rate from OBS"><b id="nFps">-</b> fps</span>
+      </div>
     </div>
 
-    <button id="dToggle" class="btn primary big wide" type="button" disabled>Start Stream</button>
-
-    <div class="path">
-      <span id="pObs" class="p" data-tip=""><i class="dot off"></i>OBS</span>
-      <span id="pRelay" class="p" data-tip=""><i class="dot off"></i>Relay</span>
-      <span id="pOut" class="p" data-tip=""><i class="dot off"></i><span id="pOutName">Twitch</span></span>
+    <!-- OBS, the relay and where it goes -->
+    <div class="flow">
+      <div id="pObs" class="node" data-tip=""><i class="dot off"></i><span class="k">OBS</span><span class="v"></span></div>
+      <span class="link" id="lObs" aria-hidden="true"></span>
+      <div id="pRelay" class="node" data-tip=""><i class="dot off"></i><span class="k">Relay</span><span class="v"></span></div>
+      <span class="link" id="lOut" aria-hidden="true"></span>
+      <div id="pOut" class="node" data-tip=""><i class="dot off"></i><span id="pOutName" class="k">Twitch</span><span class="v"></span></div>
     </div>
 
-    <div class="nums num">
-      <span data-tip="Bitrate from OBS">In <b id="nIn">0</b></span>
-      <span data-tip="Bitrate to the destination">Out <b id="nOut">0</b></span>
-      <span data-tip="Frame rate"><b id="nFps">-</b> fps</span>
-    </div>
-
-    <div id="dOutage" class="alert-line outage-line" hidden>
+    <div id="dOutage" class="note-card outage-line" hidden>
       <span>Ends in <b id="dOutageTime" class="num">0:00</b></span>
-      <button id="dAdd" class="btn small" type="button">Add Time</button>
+      <button id="dAdd" class="btn dockbtn" type="button">Add Time</button>
     </div>
-    <p id="dAlert" class="alert-line" hidden></p>
-    <a class="foot-link" href="/" target="_blank" rel="noopener noreferrer">Open Dashboard</a>
+    <p id="dAlert" class="note-card" hidden></p>
+
+    <div class="actions">
+      <button id="dToggle" class="btn dockbtn primary" type="button" disabled>Start Stream</button>
+      <a class="foot-link" href="/" target="_blank" rel="noopener noreferrer">Dashboard</a>
+    </div>
   </section>
 </main>
+
+<!-- A connection from a new address is waiting: approve or deny it right here. -->
+<div id="dAsk" class="ask" role="alertdialog" aria-labelledby="dAskTitle" hidden>
+  <div class="askbox">
+    <h2 id="dAskTitle">New OBS connection</h2>
+    <p class="askwho"><input id="dAskAddr" class="field" type="text" readonly aria-label="Address"></p>
+    <p id="dAskWhen" class="muted"></p>
+    <div class="askbtns">
+      <button id="dAskNo" class="btn dockbtn ghost" type="button">Deny</button>
+      <button id="dAskYes" class="btn dockbtn primary" type="button">Approve</button>
+    </div>
+  </div>
+</div>
 
 <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
   <h2 id="confirmTitle"></h2>
@@ -57,6 +81,7 @@
 
 <div id="tip" role="tooltip" hidden></div>
 <script src="/assets/common.js"></script>
+<script src="/assets/dock-ask.js"></script>
 <script src="/assets/dock.js"></script>
 </body>
 </html>

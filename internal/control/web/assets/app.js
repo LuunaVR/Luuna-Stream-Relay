@@ -5,7 +5,7 @@
   const { $, h, api, icon, setText } = LSR;
 
   const MODES = {
-    public: { label: 'Live', cls: 'bad', dest: 'Twitch', tip: 'Live: viewers see this stream and followers may be notified' },
+    public: { label: 'Live', cls: 'bad', dest: 'Twitch', tip: 'Live: Viewers see this stream and followers may be notified' },
     'private-test': { label: 'Test Broadcast', cls: 'warn', dest: 'Twitch (Test)', tip: 'A private Twitch test that nobody can watch, followers are not notified' },
     local: { label: 'Local Test', cls: '', dest: 'Test Receiver', tip: 'Local test, nothing is sent to Twitch' },
   };
@@ -110,11 +110,14 @@
     LSR.setAvatar($('userAvatar'), twitch ? me.avatarUrl : '', name);
     setText('menuWho', twitch ? 'Signed in with Twitch' : 'Signed in with the operator token');
     $('tab-admin').hidden = !A.isAdmin();
+    // The number of people waiting to be let in shows on the tab.
+    $('tab-admin').textContent = 'Admin' + (me.pendingAccess ? ' (' + me.pendingAccess + ')' : '');
     $('menuView').hidden = !A.isOperator();
     setText('menuViewText', S.userView ? 'Admin View' : 'User View');
     $('viewChip').hidden = !(A.isOperator() && S.userView);
     $('channelSelect').hidden = S.channels.length < 2 || (A.isOperator() && S.userView);
   }
+  A.renderAccount = renderAccount;
   function toggleMenu(open) {
     $('userMenu').hidden = !open;
     $('userBtn').setAttribute('aria-expanded', String(open));
@@ -128,7 +131,7 @@
     sessionStorage.setItem('lsr-user-view', S.userView ? '1' : '0');
     renderAccount();
     A.showTab(S.tab === 'admin' && S.userView ? 'dashboard' : S.tab);
-    LSR.toast(S.userView ? 'User View: this is what a streamer sees' : 'Admin View');
+    LSR.toast(S.userView ? 'User View: This is what a streamer sees' : 'Admin View');
   };
   $('menuOut').onclick = async () => {
     toggleMenu(false);
@@ -140,7 +143,7 @@
   function renderFooter() {
     const ab = S.about;
     if (!ab) return;
-    setText('footVersion', ab.name + ' v' + ab.version);
+    setText('footVersion', 'Version ' + ab.version);
     if (ab.repositoryUrl) $('footRepo').setAttribute('href', ab.repositoryUrl);
   }
   $('footCredits').onclick = () => $('creditsDialog').showModal();
@@ -169,6 +172,7 @@
   };
 
   A.showLogin = function showLogin(message) {
+    if (A.leaveAccess) A.leaveAccess();
     $('app').hidden = true;
     $('login').hidden = false;
     const err = $('loginError');
@@ -211,6 +215,14 @@
     const me = await api('GET', '/api/v1/me');
     if (!me.ok) { A.showLogin(me.code === 'unauthorized' ? 'Sign-in not accepted' : LSR.errorText(me)); return false; }
     S.me = me.data;
+    if (remember !== undefined) LSR.token.set(token, remember);
+    // Signed in, but not allowed to use the relay (yet): ask for access, or wait for it.
+    const acc = S.me.access;
+    if (acc && !(acc.status === 'approved' && !acc.needsTerms)) {
+      S.lastAccessStatus = acc.status;
+      A.showAccess(acc);
+      return true;
+    }
     const list = await api('GET', '/api/v1/channels');
     if (!list.ok) { A.showLogin(LSR.errorText(list)); return false; }
     S.channels = list.data.items;
@@ -274,6 +286,10 @@
         }
         const info = await api('GET', A.chPath(''));
         if (info.ok) S.channels = S.channels.map((c) => (c.id === info.data.id ? info.data : c));
+        if (A.isOperator()) { // who is waiting for access
+          const me = await api('GET', '/api/v1/me');
+          if (me.ok) { S.me = me.data; renderAccount(); }
+        }
       }
     } else {
       S.unreachable = true;

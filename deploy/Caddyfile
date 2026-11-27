@@ -1,20 +1,55 @@
-# Caddy obtains and renews the certificate for LSR_DOMAIN by itself (a public
-# DNS name pointing at this server, ports 80 and 443 reachable).
-{$LSR_DOMAIN} {
-	encode zstd gzip
+# One wildcard certificate, for *.{$LSR_ZONE}, proven through DNS (Porkbun's API). It is
+# the only name that appears in the public certificate logs, so the real host name
+# ({$LSR_HOST}.{$LSR_ZONE}) is never published, and nothing listens on ports 80 or 443.
+# The host is a long random label nobody would guess (see docs/deployment.md).
+#
+# Only a request that names the exact host is served. Any other name under the zone gets
+# its connection closed with no answer, and a connection by address (no name) gets no
+# certificate at all.
+{
+	# Nothing answers on plain HTTP, so there is nothing to redirect.
+	auto_https disable_redirects
+}
 
-	# A picture upload is the largest request the relay accepts (20 MiB).
-	request_body {
-		max_size 22MB
+*.{$LSR_ZONE}:8443 {
+	tls {
+		dns porkbun {
+			api_key {$PORKBUN_API_KEY}
+			api_secret_key {$PORKBUN_API_SECRET}
+		}
 	}
 
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		-Server
+	@known host {$LSR_HOST}.{$LSR_ZONE}
+	handle @known {
+		encode zstd gzip
+
+		# The relay's own limits are the real ones: a picture is at most 20 MiB and an uploaded
+		# video 100 MiB (the video route only). This is a second wall in front of them.
+		@videoUpload {
+			method POST
+			path /api/v1/channels/*/fallback/video
+		}
+		request_body @videoUpload {
+			max_size 101MiB
+		}
+		@otherRequest not path /api/v1/channels/*/fallback/video
+		request_body @otherRequest {
+			max_size 22MB
+		}
+
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options "nosniff"
+			-Server
+		}
+
+		# Caddy adds the real client address in X-Forwarded-For; the relay believes
+		# it only from this proxy's fixed address (control.trusted_proxies).
+		reverse_proxy relay:8080
 	}
 
-	# Caddy adds the real client address in X-Forwarded-For; the relay believes
-	# it only from this proxy's fixed address (control.trusted_proxies).
-	reverse_proxy relay:8080
+	# Any other name: close the connection without a word.
+	handle {
+		abort
+	}
 }

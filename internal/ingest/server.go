@@ -9,11 +9,15 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/addrapprove"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/relay"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/rtmp"
 )
@@ -44,6 +48,10 @@ type Options struct {
 	// Extra finds the channel of a key that is not in the static credential
 	// list (the keys the relay makes and shows on the dashboard). It may be nil.
 	Extra func(key string) *relay.Channel
+	// Approvals, when set, makes a connection that knows a channel's key but comes from an
+	// address the streamer has not approved wait: it is refused and recorded as a request on the
+	// dashboard. Nil lets every connection with the key in.
+	Approvals *addrapprove.Store
 }
 
 // Server is an RTMP ingest server.
@@ -140,28 +148,66 @@ func (s *Server) handle(nc net.Conn) {
 		return
 	}
 	var ch *relay.Channel
+	var shape string      // what a refused publish looked like, with the secret left out
+	var refusal string    // why it was refused
+	var credential string // the destination's own credential, when the encoder published with one
 	_, err = sc.AwaitPublish(context.Background(), func(r rtmp.PublishRequest) error {
+		shape = publishShape(r)
 		key, _ := rtmp.SplitStreamKey(r.StreamKey)
 		ch = s.lookup(key)
 		if ch == nil {
+			// The key may be in the address OBS was given (rtmps://host/app/<key>), which is
+			// how an OBS that negotiated with Twitch itself says whose it is: the stream name is
+			// then Twitch's own credential, kept to publish on with.
+			if ak := appKey(r.App); ak != "" {
+				if ch = s.lookup(ak); ch != nil {
+					credential = r.StreamKey
+				}
+			}
+		}
+		if ch == nil {
 			s.limiter.fail(remote)
+			refusal = "invalid relay key"
 			return errors.New("unknown key")
+		}
+		if s.opts.Approvals != nil {
+			switch s.opts.Approvals.Check(ch.ID(), remote, r.FlashVer) {
+			case addrapprove.Approved:
+			case addrapprove.Pending:
+				s.limiter.fail(remote) // a flood of requests from one address is cut off
+				s.log.Warn("ingest address waiting for approval", "channel", ch.ID())
+				refusal = "address not approved"
+				ch = nil
+				return errors.New("address not approved")
+			default:
+				refusal = "address not understood"
+				ch = nil
+				return errors.New("address not understood")
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		if errors.Is(err, rtmp.ErrRejected) {
-			s.log.Warn("ingest publish rejected", "reason", "invalid relay key")
+			s.log.Warn("ingest publish rejected", "reason", refusal, "publish", shape)
 		}
 		return
 	}
-	h, err := ch.AttachIngest(func() { nc.Close() })
+	h, err := ch.AttachIngestWith(credential, func() { nc.Close() })
 	if err != nil {
 		s.log.Warn("ingest attach refused", "channel", ch.ID(), "reason", err.Error())
 		return
 	}
-	defer h.Close()
+	clean := false // the encoder ended the stream on purpose (Stop Streaming in OBS)
+	defer func() {
+		if clean {
+			h.CloseClean()
+		} else {
+			h.Close()
+		}
+	}()
 	s.log.Info("ingest connected", "channel", ch.ID())
+	lastMedia := time.Now()
 	for {
 		_ = nc.SetReadDeadline(time.Now().Add(s.opts.ReadTimeout))
 		m, err := sc.ReadMedia()
@@ -169,9 +215,16 @@ func (s *Server) handle(nc net.Conn) {
 			reason := "connection closed"
 			if errors.Is(err, rtmp.ErrUnpublished) {
 				reason = "encoder stopped"
+				clean = true
 			}
-			s.log.Info("ingest disconnected", "channel", ch.ID(), "reason", reason)
+			// What the encoder said last, and how long it had been silent: when OBS's Stop
+			// does not end the stream, this shows what it did send.
+			s.log.Info("ingest disconnected", "channel", ch.ID(), "reason", reason, "error", err.Error(),
+				"last_control", strings.Join(sc.LastControl(), ","), "media_silent", time.Since(lastMedia).Round(time.Second).String())
 			return
+		}
+		if m.Type == rtmp.TypeVideo || m.Type == rtmp.TypeAudio {
+			lastMedia = time.Now()
 		}
 		if err := h.Push(m.Type, m.Timestamp, m.Body); err != nil {
 			return
@@ -221,4 +274,68 @@ func (l *failLimiter) fail(addr string) {
 		return // bounded memory under address-spraying
 	}
 	l.fails[addr] = append(f, now)
+}
+
+var twitchKeyShape = regexp.MustCompile(`^(live_\d+_)(.*)$`)
+
+// publishShape describes a publish request for the log without any secret in it: the app and
+// the address OBS used, the shape of the publish name (a Twitch key shows its public channel
+// number and the length of the secret part, nothing of the secret) and the names and lengths of
+// the query values. It is only used when a publish is refused, to see what an encoder sends.
+func publishShape(r rtmp.PublishRequest) string {
+	name, query, _ := strings.Cut(r.StreamKey, "?")
+	var b strings.Builder
+	fmt.Fprintf(&b, "app=%q tcUrl=%q name=", firstSegment(r.App), hidePath(r.TcURL))
+	if m := twitchKeyShape.FindStringSubmatch(name); m != nil {
+		fmt.Fprintf(&b, "%s<%d chars>", m[1], len(m[2]))
+	} else {
+		fmt.Fprintf(&b, "<%d chars>", len(name))
+	}
+	if query != "" {
+		b.WriteString(" query=")
+		for i, kv := range strings.Split(query, "&") {
+			k, v, _ := strings.Cut(kv, "=")
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "%s(%d)", k, len(v))
+		}
+	}
+	return b.String()
+}
+
+// hidePath keeps the scheme, the address and the first part of the path of an rtmp address
+// and drops the rest, where a key may be.
+func hidePath(u string) string {
+	u, _, _ = strings.Cut(u, "?")
+	scheme, rest, ok := strings.Cut(u, "://")
+	if !ok {
+		return firstSegment(u)
+	}
+	host, path, _ := strings.Cut(rest, "/")
+	if path == "" {
+		return scheme + "://" + host
+	}
+	return scheme + "://" + host + "/" + firstSegment(path)
+}
+
+// firstSegment is the first part of a path ("app" of "app/<key>").
+func firstSegment(p string) string {
+	p = strings.TrimPrefix(p, "/")
+	p, _, _ = strings.Cut(p, "?")
+	p, _, _ = strings.Cut(p, "/")
+	return p
+}
+
+// appKey is the key in the application name an encoder connected with ("app/<key>" gives
+// "<key>"), or "" when there is none.
+func appKey(app string) string {
+	app = strings.TrimPrefix(app, "/")
+	app, _, _ = strings.Cut(app, "?")
+	_, rest, ok := strings.Cut(app, "/")
+	if !ok {
+		return ""
+	}
+	key, _, _ := strings.Cut(rest, "/")
+	return key
 }

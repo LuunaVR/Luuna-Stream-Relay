@@ -18,6 +18,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+html { scrollbar-gutter: stable; } /* the page does not change width when a scrollbar comes and goes */
 body { font: 14px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
@@ -106,7 +107,10 @@ dialog .btns .btn { min-width: 120px; }
   border: 1px solid #34343f; border-radius: 10px;
   padding: 7px 10px; font-size: 12px; line-height: 1.4;
   box-shadow: var(--shadow); pointer-events: none;
+  opacity: 0; transition: opacity 0.25s ease-in 0.5s; /* waits half a second, then fades in, so passing over things shows nothing */
 }
+#tip.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
 #confirmBody .cline { display: block; }
 #confirmBody .cline + .cline { margin-top: 6px; }
 #confirmBody a { color: var(--purple-hi, var(--purple)); text-decoration: underline; text-underline-offset: 2px; }

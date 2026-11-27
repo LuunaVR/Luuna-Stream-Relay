@@ -6,10 +6,12 @@
 # Pulls the image, restarts the stack, waits for the relay's health check, and
 # goes back to the previous image if the new one does not become healthy.
 # Expects, in the directory this script lives in: compose.prod.yaml, Caddyfile,
-# config/ (relay.json and secrets/) and .env with LSR_DOMAIN. Never prints
+# Dockerfile.caddy, config/ (relay.json and secrets/) and .env (see env.example). Never prints
 # secrets.
 set -euo pipefail
 cd "$(dirname "$0")"
+# The stack file is not named compose.yaml, so say so for every docker compose call below.
+export COMPOSE_FILE=compose.prod.yaml
 
 image="${1:?usage: remote-deploy.sh <image reference>}"
 # Only a plain registry reference is accepted (no spaces, quotes or shell syntax).
@@ -18,7 +20,7 @@ if ! printf '%s' "$image" | grep -Eq '^ghcr\.io/[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-
   exit 2
 fi
 [ -f config/relay.json ] || { echo "missing config/relay.json on the server (see docs/deployment.md)" >&2; exit 2; }
-[ -f .env ] || { echo "missing .env with LSR_DOMAIN" >&2; exit 2; }
+[ -f .env ] || { echo "missing .env (see env.example)" >&2; exit 2; }
 
 previous=""
 if grep -q '^LSR_IMAGE=' .env; then previous="$(grep '^LSR_IMAGE=' .env | head -n1 | cut -d= -f2-)"; fi
@@ -47,6 +49,7 @@ wait_healthy() {
 echo "deploying $image (previous: ${previous:-none})"
 set_image "$image"
 docker compose pull relay
+docker compose build caddy
 docker compose up -d --remove-orphans
 if wait_healthy; then
   echo "relay is healthy on $image"

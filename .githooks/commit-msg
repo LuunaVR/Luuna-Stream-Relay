@@ -1,16 +1,6 @@
 #!/usr/bin/env sh
-# Commit messages are one subject line: no body, no description, no trailers
-# (so no Co-Authored-By), at most 72 characters. Merge commits are left alone.
+# The commit message rule lives in scripts/commit-message-check.sh (also run before a push and by
+# the commit-format workflow on GitHub).
 set -eu
-msg=$(grep -v '^#' "$1" | sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}')
-[ -n "$msg" ] || { echo "commit-msg: empty message" >&2; exit 1; }
-case "$msg" in "Merge "*) exit 0 ;; esac
-lines=$(printf '%s\n' "$msg" | wc -l | tr -d ' ')
-if [ "$lines" -ne 1 ]; then
-  echo "commit-msg: use a single subject line, with no body or trailers (such as Co-Authored-By)." >&2
-  exit 1
-fi
-if [ "$(printf '%s' "$msg" | wc -c | tr -d ' ')" -gt 72 ]; then
-  echo "commit-msg: the subject is longer than 72 characters." >&2
-  exit 1
-fi
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+grep -v '^#' "$1" | "$ROOT/scripts/commit-message-check.sh"

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Local demo of the control page: the relay, a fake Twitch ingest, a fake Twitch
-# login (synthetic accounts), and a stand-in OBS replaying a real OBS capture in
-# a loop. Everything is loopback; nothing here contacts Twitch or any external
+# login (synthetic accounts), and, with LSR_DEMO_FAKE_OBS=1, a stand-in OBS replaying
+# a real OBS capture in a loop (otherwise connect your own OBS). Everything is loopback; nothing here contacts Twitch or any external
 # service. Stop with Ctrl+C.
 #
 #   scripts/ui-demo.sh
@@ -44,21 +44,37 @@ if [ -n "${LSR_DEMO_REAL_TWITCH:-}" ]; then
   : "${LSR_TWITCH_USER_ID:?set LSR_TWITCH_USER_ID (your numeric Twitch user id)}"
   [ -f "$LSR_TWITCH_CLIENT_SECRET_FILE" ] && [ -f "$LSR_ACCOUNT_KEY_FILE" ] || { echo "the secret and key files must exist"; exit 1; }
 fi
+# What the demo saves (data: uploaded fallback picture and video, the Twitch login, the
+# approval list; the key that locks the Twitch login; the demo token) is kept between runs,
+# like on a real server. LSR_DEMO_FRESH=1 starts from nothing.
+KEEP=$(mktemp -d)
+if [ -z "${LSR_DEMO_FRESH:-}" ]; then
+  for k in data outside; do [ -d "$D/$k" ] && mv "$D/$k" "$KEEP/$k"; done
+  if [ -f "$D/secrets/admin.token" ]; then mkdir -p "$KEEP/secrets" && mv "$D/secrets/admin.token" "$KEEP/secrets/admin.token"; fi
+fi
 rm -rf "$D"
 mkdir -p "$D/secrets" "$D/logs"
+for k in data outside secrets; do
+  if [ -d "$KEEP/$k" ]; then mkdir -p "$D/$k" && cp -R "$KEEP/$k/." "$D/$k/"; fi
+done
+rm -rf "$KEEP"
 ./scripts/go.sh build -o "$BIN/" ./cmd/...
 EXE=""
 [ -f "$BIN/luuna-relay.exe" ] && EXE=".exe"
 
 HASH=$("$BIN/lsr-dev$EXE" keygen -out "$D/secrets/ingest.key")
-"$BIN/lsr-dev$EXE" keygen -out "$D/secrets/admin.token" >/dev/null
+[ -f "$D/secrets/admin.token" ] || "$BIN/lsr-dev$EXE" keygen -out "$D/secrets/admin.token" >/dev/null
 echo "synthetic-demo-sink-key" > "$D/secrets/output.key"
 "$BIN/lsr-dev$EXE" keygen -out "$D/secrets/twitch-client-secret" >/dev/null
 mkdir -p "$D/outside"
-"$BIN/lsr-dev$EXE" keygen -out "$D/outside/account-encryption.key" >/dev/null
-# LSR_DEMO_NO_FALLBACK=1 starts with no fallback at all: the relay learns the
-# encoder settings from the stand-in OBS and prepares a black screen itself
-# (needs FFmpeg with libx265).
+[ -f "$D/outside/account-encryption.key" ] || "$BIN/lsr-dev$EXE" keygen -out "$D/outside/account-encryption.key" >/dev/null
+# The demo starts with no fallback, like a real relay: it learns the encoder
+# settings from OBS and prepares a black screen itself, which is
+# the default (needs FFmpeg with libx265). LSR_DEMO_FALLBACK_FILE=1 installs a
+# pre-recorded fallback file instead, to look at that case.
+# LSR_DEMO_ACCESS=1 turns on the approval list (anyone can sign in, only approved people
+# can use the relay): sign in as a stranger with LSR_DEMO_LOGIN_AS=1003 to see the page
+# that asks for access, and approve from an admin account in the Admin tab.
 # LSR_DEMO_LAN=1 lets other devices on your network open the dashboard (for a
 # phone): it then listens on all addresses instead of this PC only. The fake
 # Twitch login cannot work from another device, so open the page with the
@@ -82,7 +98,7 @@ if [ -n "$REAL" ]; then
     \"redirect_url\": \"http://localhost:18090/auth/twitch/callback\",
     \"encryption_key_file\": \"$LSR_ACCOUNT_KEY_FILE\",
     \"admin_user_ids\": [\"$OWNER\"]"
-  OUTPUT='{"server_url": "rtmps://live.twitch.tv/app", "stream_key_source": "twitch", "mode": "public"}'
+  OUTPUT='{"server_url": "rtmps://live.twitch.tv/app", "stream_key_source": "twitch", "mode": "public", "enhanced_broadcasting": true}'
   PAGE=http://localhost:18090/
 else
   OWNER=${LSR_DEMO_OWNER:-1001}
@@ -95,14 +111,26 @@ else
   OUTPUT='{"server_url": "rtmp://127.0.0.1:19410/app", "stream_key_source": "twitch", "mode": "local"}'
   PAGE=http://127.0.0.1:18090/
 fi
-FBCFG='"fallback_clip": "../captures/fallback-16s.flv",'
-[ -n "${LSR_DEMO_NO_FALLBACK:-}" ] && FBCFG=""
+ACCESS=""
+if [ -n "${LSR_DEMO_ACCESS:-}" ]; then
+  # The approval list: only admins and the channel's owner get in; anyone else asks for
+  # access (try LSR_DEMO_LOGIN_AS=1003 for a stranger) and an admin approves in Admin.
+  if [ -n "$REAL" ]; then
+    TEMPLATE_OUT='{"server_url": "rtmps://live.twitch.tv/app", "stream_key_source": "twitch", "mode": "public", "enhanced_broadcasting": true}'
+  else
+    TEMPLATE_OUT='{"server_url": "rtmp://127.0.0.1:19410/app", "stream_key_source": "twitch", "mode": "local"}'
+  fi
+  ACCESS="\"access\": {\"enabled\": true, \"channel\": {\"output\": $TEMPLATE_OUT, \"delay_ms\": 2000, \"stall_timeout_ms\": 1500, \"return_stable_ms\": 3000}},"
+fi
+FBCFG=""
+[ -n "${LSR_DEMO_FALLBACK_FILE:-}" ] && FBCFG='"fallback_clip": "../captures/fallback-16s.flv",'
 cat > "$D/relay.json" <<EOT
 {
   "ingest": {"listen": "127.0.0.1:19401"},
   "control": {"listen": "$HOST:18090", "admin_token_file": "secrets/admin.token"},
   "publishing": $PUBLISH,
   "data_dir": "data",
+  $ACCESS
   "twitch": {
     $TWITCH_JSON
   },
@@ -122,10 +150,17 @@ if [ -z "$REAL" ]; then
 fi
 "$BIN/luuna-relay$EXE" -config "$D/relay.json" > "$D/logs/relay.log" 2>&1 & PIDS="$PIDS $!"
 sleep 1
-( while true; do
-    "$BIN/lsr-dev$EXE" replay -in "$CAP" -url rtmp://127.0.0.1:19401/app -key-file "$D/secrets/ingest.key" > /dev/null 2>&1 || true
-    sleep 1
-  done ) & PIDS="$PIDS $!"
+# The stand-in OBS is opt-in (LSR_DEMO_FAKE_OBS=1). By default nothing publishes: connect a
+# real OBS with the address and relay key on the Connections tab (the address is
+# rtmp://127.0.0.1:19401/app on this PC). A second input is refused while one is publishing.
+if [ -n "${LSR_DEMO_FAKE_OBS:-}" ]; then
+  ( while true; do
+      "$BIN/lsr-dev$EXE" replay -in "$CAP" -url rtmp://127.0.0.1:19401/app -key-file "$D/secrets/ingest.key" > /dev/null 2>&1 || true
+      sleep 1
+    done ) & PIDS="$PIDS $!"
+else
+  echo "No stand-in OBS: connect your own OBS (Connections tab), or LSR_DEMO_FAKE_OBS=1 for the replay"
+fi
 if [ -n "$REAL" ] && [ -n "${LSR_DEMO_ALLOW_LIVE:-}" ]; then
   echo "REAL TWITCH: sign-in and connect go to Twitch. Test Broadcast is on (private); turning it off in Advanced lets Start go live for real"
 elif [ -n "$REAL" ]; then

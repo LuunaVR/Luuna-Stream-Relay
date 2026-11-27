@@ -1,9 +1,10 @@
 // Package ebconfig implements the relay side of Twitch Enhanced Broadcasting
 // configuration ("GetClientConfiguration", Amazon IVS multitrack video).
 //
-// OBS is pointed at the relay (OBS's --config-url flag, or a future plugin
-// service) and sends its normal configuration request carrying the relay
-// ingest key. The proxy:
+// OBS is pointed at the relay (OBS's --config-url flag) and sends its normal
+// configuration request carrying the relay ingest key. Without the flag, OBS is given
+// the configuration by hand (Config Override), and the relay makes the request itself
+// (see override.go). The proxy:
 //
 //  1. authenticates the relay key and finds the channel;
 //  2. replaces the key with the channel's Twitch stream key (server-side
@@ -28,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -85,6 +87,10 @@ type Channel struct {
 	SessionActive func() bool
 	// RelayIngestURL is the rtmp(s)://host:port/app OBS should publish to.
 	RelayIngestURL string
+	// RelayKey returns the channel's relay key: what OBS is given in place of the
+	// service's key. It is needed to make a configuration without OBS asking
+	// (see Prepare).
+	RelayKey func() (string, error)
 }
 
 // Proxy serves GetClientConfiguration requests from OBS.
@@ -92,10 +98,14 @@ type Proxy struct {
 	Lookup func(relayKey string) (channelID string, ok bool)
 	Policy publish.Policy
 	Client *http.Client
+	// Log, when set, gets one line about the shape of the credential the service issues
+	// (never the credential).
+	Log *slog.Logger
 
 	mu       sync.Mutex
 	channels map[string]*Channel
 	current  map[string]*Negotiated
+	last     map[string]Settings // the video settings each channel's configuration was made for
 }
 
 // NewProxy creates a proxy.
@@ -106,11 +116,19 @@ func NewProxy(lookup func(string) (string, bool), policy publish.Policy, channel
 		Client:   &http.Client{Timeout: 10 * time.Second},
 		channels: map[string]*Channel{},
 		current:  map[string]*Negotiated{},
+		last:     map[string]Settings{},
 	}
 	for _, c := range channels {
 		p.channels[c.ID] = c
 	}
 	return p
+}
+
+// AddChannel adds a channel while the relay runs (one is made for each approved person).
+func (p *Proxy) AddChannel(c *Channel) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.channels[c.ID] = c
 }
 
 // Current returns the latest negotiation for a channel, if any.
@@ -261,6 +279,9 @@ func (p *Proxy) negotiate(ctx context.Context, ch *Channel, req map[string]json.
 			break
 		}
 	}
+	if p.Log != nil {
+		p.Log.Info("configuration service credential", "channel", ch.ID, "shape", credentialShape(best.Authentication))
+	}
 	server, ok := strings.CutSuffix(best.URLTemplate, "/{stream_key}")
 	if !ok {
 		return nil, errors.New("unexpected ingest url_template")
@@ -359,4 +380,29 @@ func statusError(cfg map[string]json.RawMessage) string {
 		}
 		return r
 	}, msg)
+}
+
+// ForwardKey makes the publish name for the outgoing connection from the one an OBS that
+// negotiated with Twitch itself published to the relay with: Twitch's own credential and the
+// configuration id OBS was given, so Twitch sees exactly the session it agreed with OBS. The
+// relay owns the rest of the query: the private-test flag follows the channel's mode, and
+// anything else the encoder added is dropped. It reports false when there is no credential.
+func ForwardKey(obsName string, mode publish.Mode) (string, bool) {
+	base, query, _ := strings.Cut(obsName, "?")
+	if base == "" {
+		return "", false
+	}
+	q := url.Values{}
+	if in, err := url.ParseQuery(query); err == nil {
+		if id := in.Get("clientConfigId"); id != "" {
+			q.Set("clientConfigId", id)
+		}
+	}
+	if mode == publish.ModePrivateTest {
+		q.Set("bandwidthtest", "true")
+	}
+	if len(q) == 0 {
+		return base, true
+	}
+	return base + "?" + q.Encode(), true
 }

@@ -412,9 +412,9 @@ func TestFallbackRecordingAPI(t *testing.T) {
 	}{
 		{`{}`, http.StatusBadRequest, codeInvalidRequest},
 		{`not json`, http.StatusBadRequest, codeInvalidRequest},
-		{`{"seconds":3}`, http.StatusBadRequest, codeRecordingLength},   // shorter than the 15 s minimum
-		{`{"seconds":500}`, http.StatusBadRequest, codeRecordingLength}, // longer than the maximum
-		{`{"seconds":16}`, http.StatusConflict, codeRecordingNoInput},   // no usable OBS input
+		{`{"seconds":0}`, http.StatusBadRequest, codeRecordingLength},  // shorter than the 1 s minimum
+		{`{"seconds":61}`, http.StatusBadRequest, codeRecordingLength}, // longer than the 60 s maximum
+		{`{"seconds":16}`, http.StatusConflict, codeRecordingNoInput},  // no usable OBS input
 	}
 	for _, c := range cases {
 		rec := do(t, s2, http.MethodPost, "/api/v1/channels/dev/fallback/recording", testToken, c.body)

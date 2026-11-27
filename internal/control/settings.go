@@ -43,6 +43,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request, e ChannelEn
 	case errors.Is(err, relay.ErrBadSettings):
 		fail(w, r, http.StatusBadRequest, codeInvalidRequest, err.Error())
 		return
+	case errors.Is(err, relay.ErrBufferLocked):
+		fail(w, r, http.StatusConflict, codeStreamRunning, err.Error())
+		return
 	case errors.Is(err, relay.ErrChannelClose):
 		fail(w, r, http.StatusServiceUnavailable, codeUnavailable, "the channel is not responding")
 		return

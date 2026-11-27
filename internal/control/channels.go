@@ -18,8 +18,10 @@ type channelInfo struct {
 	Mode publish.Mode `json:"mode"` // the mode in force (a private test while Test Broadcast is on)
 	// ModeChoice says the streamer can choose between a test and going live
 	// (Test Broadcast): only where the relay is set up for public broadcasts.
-	ModeChoice bool   `json:"modeChoice"`
-	KeySource  string `json:"keySource,omitempty"`
+	ModeChoice bool `json:"modeChoice"`
+	// Preview says the dashboard can show the relay's video (the relay has FFmpeg).
+	Preview   bool   `json:"preview"`
+	KeySource string `json:"keySource,omitempty"`
 	// TwitchConnected says whether the owner's Twitch connection exists (only
 	// for channels whose key comes from Twitch).
 	TwitchConnected *bool `json:"twitchConnected,omitempty"`
@@ -37,6 +39,7 @@ type channelInfo struct {
 func (s *Server) info(e ChannelEntry) channelInfo {
 	ci := channelInfo{ID: e.Channel.ID(), Mode: s.modeOf(e), ModeChoice: e.Mode == publish.ModePublic, KeySource: e.KeySource, IngestURL: e.IngestURL, EnhancedBroadcasting: e.EnhancedBroadcasting}
 	ci.RecordingEnabled, ci.RecordingMinSeconds, ci.RecordingMaxSeconds = e.Channel.RecordingLimits()
+	ci.Preview = s.previewAvailable()
 	if e.KeySource == "twitch" && s.accounts != nil {
 		_, ok := s.accounts.Connected(e.OwnerTwitchID)
 		ci.TwitchConnected = &ok
@@ -52,9 +55,10 @@ func (s *Server) modeOf(e ChannelEntry) publish.Mode {
 }
 
 func (s *Server) listChannels(w http.ResponseWriter, r *http.Request, p principal) {
-	items := make([]channelInfo, 0, len(s.channels))
-	for _, e := range s.channels {
-		if p.canAccess(e) {
+	all := s.reg.All()
+	items := make([]channelInfo, 0, len(all))
+	for id, e := range all {
+		if p.canAccess(e) && (p.scopes&scopeAdmin != 0 || s.reg.Enabled(id)) {
 			items = append(items, s.info(e))
 		}
 	}
@@ -72,7 +76,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, e ChannelEntry, 
 		fail(w, r, http.StatusServiceUnavailable, codeUnavailable, "the channel is not responding")
 		return
 	}
-	writeJSON(w, http.StatusOK, st)
+	out := statusWithAddresses{Status: st}
+	if s.addresses != nil {
+		out.PendingAddresses = s.addresses.PendingCount(e.Channel.ID())
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // startRequest must confirm the requested mode explicitly so a stray or

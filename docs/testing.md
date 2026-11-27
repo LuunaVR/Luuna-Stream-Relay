@@ -128,8 +128,9 @@ Integration tests in `internal/relay` check:
   Broadcast can be run from the dashboard. It needs your own client id and two
   files outside the repository (see the script's header). Going live stays locked.
 - Look at it: `./scripts/ui-demo.sh` starts the relay, a fake destination, a fake
-  Twitch login and a stand-in OBS replaying a real capture in a loop (needs
-  `.local/captures/eb-1440p60.flv` and `fallback-16s.flv`), then open
+  Twitch login; with `LSR_DEMO_FAKE_OBS=1` also a stand-in OBS replaying a real
+  capture in a loop (needs `.local/captures/eb-1440p60.flv` and `fallback-16s.flv`;
+  without it nothing publishes, connect your own OBS), then open
   `http://127.0.0.1:18090/` (use 127.0.0.1, the address the fake login
   redirects to). The demo token is synthetic and printed as a path. Stop with
   Ctrl+C. The Connections tab shows the dock link for `/dock` (Create Link
@@ -147,7 +148,7 @@ Integration tests in `internal/relay` check:
   recording; cancel keeps the previous clip; invalid lengths are refused; a
   clip that does not match the running stream is refused.
 - API test: `TestFallbackRecordingAPI` in `internal/control`.
-- Real-encoder run: `LSR_DEMO_CAPTURE=<real OBS capture> ./scripts/ui-demo.sh`,
+- Real-encoder run: `LSR_DEMO_FAKE_OBS=1 LSR_DEMO_CAPTURE=<real OBS capture> ./scripts/ui-demo.sh`,
   then press "Record fallback from OBS" in the control page (More). The saved
   clip is checked with `lsr-dev inspect` and an FFmpeg decode.
 - Page checks: Playwright DOM only (no screenshots).

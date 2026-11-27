@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -68,7 +69,14 @@ func runFFmpeg(ctx context.Context, path string, timeout time.Duration, stdin []
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	full := append([]string{"-nostdin", "-hide_banner", "-loglevel", "error"}, args...)
-	cmd := exec.CommandContext(ctx, path, full...)
+	// At a lower priority (where there is `nice`): preparing a long video keeps both cores of a
+	// small server busy for minutes, and the live stream the relay forwards must not wait for it.
+	var cmd *exec.Cmd
+	if nice, lerr := exec.LookPath("nice"); lerr == nil && runtime.GOOS != "windows" {
+		cmd = exec.CommandContext(ctx, nice, append([]string{"-n", "10", path}, full...)...)
+	} else {
+		cmd = exec.CommandContext(ctx, path, full...)
+	}
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "TMP=" + os.TempDir(), "TEMP=" + os.TempDir()}
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -146,4 +154,29 @@ func annexBJoin(nals ...[]byte) []byte {
 		out = append(out, n...)
 	}
 	return out
+}
+
+// runFFmpegText runs FFmpeg at its normal log level and returns what it printed
+// on stderr (up to 64 KiB), whatever the exit status: `ffmpeg -i file` prints
+// what it learns about the file and then exits with an error because there is no
+// output. Only a timeout or a failure to start is an error. The text is for
+// parsing, never for showing to a user.
+func runFFmpegText(ctx context.Context, path string, timeout time.Duration, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	full := append([]string{"-nostdin", "-hide_banner"}, args...)
+	cmd := exec.CommandContext(ctx, path, full...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "TMP=" + os.TempDir(), "TEMP=" + os.TempDir()}
+	errBuf := &limitedBuffer{max: 64 << 10}
+	cmd.Stdout = &limitedBuffer{max: 1 << 10}
+	cmd.Stderr = errBuf
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("%w: timed out", ErrFFmpeg)
+	}
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return "", ErrFFmpeg
+	}
+	return errBuf.buf.String(), nil
 }

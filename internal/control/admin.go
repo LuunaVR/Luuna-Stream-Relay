@@ -53,17 +53,33 @@ func (s *Server) userAvatar(w http.ResponseWriter, r *http.Request, p principal)
 // ------------------------------------------------------------- admin --
 
 type adminChannel struct {
-	ID              string       `json:"id"`
-	Mode            publish.Mode `json:"mode"`
-	KeySource       string       `json:"keySource,omitempty"`
-	OwnerUserID     string       `json:"ownerUserId,omitempty"`
-	OwnerName       string       `json:"ownerName,omitempty"`
-	Output          string       `json:"output"`
-	Source          string       `json:"source"`
-	InputConnected  bool         `json:"inputConnected"`
-	InputBitrateBps float64      `json:"inputBitrateBps"`
-	OutBitrateBps   float64      `json:"outputBitrateBps"`
-	FallbackLoaded  bool         `json:"fallbackLoaded"`
+	ID          string       `json:"id"`
+	Mode        publish.Mode `json:"mode"`
+	KeySource   string       `json:"keySource,omitempty"`
+	OwnerUserID string       `json:"ownerUserId,omitempty"`
+	OwnerName   string       `json:"ownerName,omitempty"`
+	// OwnerHasPicture says the owner's profile picture can be shown (/users/{id}/avatar).
+	OwnerHasPicture bool       `json:"ownerHasPicture"`
+	LiveSince       *time.Time `json:"liveSince,omitempty"`
+	Output          string     `json:"output"`
+	Source          string     `json:"source"`
+	InputConnected  bool       `json:"inputConnected"`
+	InputBitrateBps float64    `json:"inputBitrateBps"`
+	OutBitrateBps   float64    `json:"outputBitrateBps"`
+	FallbackLoaded  bool       `json:"fallbackLoaded"`
+}
+
+// pictureOwners is the set of Twitch users who have a profile picture to show.
+func (s *Server) pictureOwners() map[string]bool {
+	have := map[string]bool{}
+	if s.accounts != nil {
+		for _, a := range s.accounts.Accounts() {
+			if a.HasPicture {
+				have[a.UserID] = true
+			}
+		}
+	}
+	return have
 }
 
 func (s *Server) ownerName(id string) string {
@@ -75,11 +91,13 @@ func (s *Server) ownerName(id string) string {
 
 // adminChannels is every channel on this relay with its live state.
 func (s *Server) adminChannels(w http.ResponseWriter, r *http.Request, _ principal) {
-	items := make([]adminChannel, 0, len(s.channels))
-	for id, e := range s.channels {
-		c := adminChannel{ID: id, Mode: s.modeOf(e), KeySource: e.KeySource, OwnerUserID: e.OwnerTwitchID, OwnerName: s.ownerName(e.OwnerTwitchID)}
+	all := s.reg.All()
+	items := make([]adminChannel, 0, len(all))
+	pics := s.pictureOwners()
+	for id, e := range all {
+		c := adminChannel{ID: id, Mode: s.modeOf(e), KeySource: e.KeySource, OwnerUserID: e.OwnerTwitchID, OwnerName: s.ownerName(e.OwnerTwitchID), OwnerHasPicture: pics[e.OwnerTwitchID]}
 		if st, err := e.Channel.Status(); err == nil {
-			c.Output, c.Source = string(st.Output), string(st.Source)
+			c.Output, c.Source, c.LiveSince = string(st.Output), string(st.Source), st.LiveSince
 			c.InputConnected, c.InputBitrateBps, c.OutBitrateBps, c.FallbackLoaded = st.InputConnected, st.InputBitrate, st.OutputBitrate, st.FallbackLoaded
 		} else {
 			c.Output = "unavailable"
@@ -126,7 +144,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, _ principal)
 			u.Login, u.DisplayName, u.Connected, u.LinkedAt, u.HasPicture, u.Sessions = a.Login, a.DisplayName, a.Connected, linked, a.HasPicture, a.Sessions
 		}
 	}
-	for id, e := range s.channels {
+	for id, e := range s.reg.All() {
 		if e.OwnerTwitchID != "" {
 			u := get(e.OwnerTwitchID)
 			u.Channels = append(u.Channels, id)

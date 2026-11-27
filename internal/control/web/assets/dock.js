@@ -6,8 +6,8 @@
   const { $, api, setText } = LSR;
   const KEY = 'lsr.dock';
   const MODES = {
-    public: { label: 'Public', cls: 'bad', dest: 'Twitch', tip: 'Public: viewers see this stream and followers may be notified' },
-    'private-test': { label: 'Test', cls: 'warn', dest: 'Twitch (Test)', tip: 'Twitch bandwidth test, not a public broadcast' },
+    public: { label: 'Public', cls: 'bad', dest: 'Twitch', tip: 'Public: Viewers see this stream and followers may be notified' },
+    'private-test': { label: 'Test', cls: 'warn', dest: 'Twitch', tip: 'Twitch bandwidth test, not a public broadcast' },
     local: { label: 'Local', cls: '', dest: 'Test Receiver', tip: 'Local test, nothing is sent to Twitch' },
   };
   const S = { channel: '', info: null, status: null, busy: false, unreachable: false };
@@ -42,17 +42,20 @@
     return true;
   }
 
-  function setPill(id, cls, tip) {
+  // A row of the signal list: its dot, a word for how it is, and a tooltip.
+  function setPill(id, cls, tip, value) {
     const el = $(id);
     el.firstElementChild.className = 'dot ' + cls;
     el.setAttribute('data-tip', tip);
+    const v = el.querySelector('.v');
+    if (v) v.textContent = value || '';
   }
 
   function render() {
     const st = S.status;
     const mi = MODES[mode()] || MODES.local;
     const chip = $('dMode');
-    chip.className = 'chip' + (mi.cls ? ' ' + mi.cls : '');
+    chip.className = 'pill' + (mi.cls ? ' ' + mi.cls : '');
     chip.textContent = mi.label;
     chip.setAttribute('data-tip', mi.tip);
     setText('pOutName', mi.dest);
@@ -70,6 +73,7 @@
       else { text = mode() === 'public' ? 'Live' : 'Streaming'; dot = 'ok'; sub = since; tip = mi.tip; }
     }
     $('dDot').className = 'dot ' + dot;
+    $('dHero').className = 'hero' + (dot === 'off' ? '' : ' ' + dot);
     setText('dState', text);
     setText('dSub', sub);
     $('dState').setAttribute('data-tip', tip);
@@ -77,23 +81,28 @@
     const live = !!st && st.output !== 'idle';
     const t = $('dToggle');
     t.textContent = live ? 'Stop Stream' : 'Start Stream';
-    t.className = 'btn big wide ' + (live ? 'danger' : 'primary');
+    t.className = 'btn dockbtn ' + (live ? 'danger' : 'primary');
     t.disabled = !st || S.unreachable || S.busy;
 
     // Signal path.
     if (st) {
-      let obs = 'off', obsTip = 'OBS is not sending to the relay';
-      if (st.inputProblem) { obs = 'bad'; obsTip = 'Input rejected: ' + st.inputProblem; }
-      else if (st.inputConnected && (st.inputBehind || st.inputStalled)) { obs = 'warn'; obsTip = st.inputBehind ? 'OBS is falling behind' : 'OBS has stalled'; }
-      else if (st.inputConnected) { obs = 'ok'; obsTip = 'OBS is sending'; }
+      let obs = 'off', obsTip = 'OBS is not sending to the relay', obsWord = 'Not sending';
+      if (st.inputProblem) { obs = 'bad'; obsTip = LSR.cap('Input rejected: ' + st.inputProblem); obsWord = 'Rejected'; }
+      else if (st.inputConnected && (st.inputBehind || st.inputStalled)) { obs = 'warn'; obsTip = st.inputBehind ? 'OBS is falling behind' : 'OBS has stalled'; obsWord = st.inputBehind ? 'Behind' : 'Stalled'; }
+      else if (st.inputConnected) { obs = 'ok'; obsTip = 'OBS is sending'; obsWord = 'Sending'; }
       else if (live) { obs = 'bad'; }
-      setPill('pObs', obs, obsTip);
-      setPill('pRelay', live && st.source === 'none' ? 'bad' : live && st.source === 'fallback' ? 'warn' : 'ok', live ? (st.source === 'fallback' ? 'Playing the fallback video' : 'Passing OBS through') : 'Standing by');
+      setPill('pObs', obs, obsTip, obsWord);
+      const relayCls = live && st.source === 'none' ? 'bad' : live && st.source === 'fallback' ? 'warn' : 'ok';
+      const relayWord = !live ? 'Standing by' : st.source === 'fallback' ? 'Fallback' : st.source === 'none' ? 'No video' : 'Passing through';
+      setPill('pRelay', relayCls, live ? (st.source === 'fallback' ? 'Playing the fallback video' : 'Passing OBS through') : 'Standing by', relayWord);
       const oc = st.output === 'live' ? 'ok' : st.output === 'idle' ? 'off' : 'warn';
-      setPill('pOut', oc, live ? 'Sending to ' + mi.dest : 'Not streaming');
+      const outWord = st.output === 'live' ? 'Live' : st.output === 'idle' ? 'Idle' : LSR.cap(st.output);
+      setPill('pOut', oc, live ? 'Sending to ' + mi.dest : 'Not streaming', outWord);
+      $('lObs').classList.toggle('on', obs === 'ok');
+      $('lOut').classList.toggle('on', st.output === 'live');
     }
-    setText('nIn', st && st.inputConnected ? LSR.fmtBps(st.inputBitrateBps).v : '0');
-    setText('nOut', live ? LSR.fmtBps(st.outputBitrateBps).v : '0');
+    setText('nIn', (st && st.inputConnected ? LSR.fmtBps(st.inputBitrateBps).v : '0') + ' Mbps');
+    setText('nOut', (live ? LSR.fmtBps(st.outputBitrateBps).v : '0') + ' Mbps');
     setText('nFps', st && st.inputConnected && st.inputFps ? st.inputFps.toFixed(1) : '-');
 
     // Time left before the broadcast ends while OBS is away.
@@ -108,13 +117,65 @@
 
     // One line for the most important problem.
     let msg = '', bad = false;
-    if (st && st.inputProblem) { msg = 'OBS input rejected'; bad = true; }
+    if (st && st.fallbackHold) { const left = st.fallbackHold.remainingSeconds; msg = (st.fallbackHold.kind === 'video' ? 'OBS is back, finishing the fallback video ' : st.fallbackHold.inputReady ? 'OBS is back, holding the fallback ' : 'Holding the fallback ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + ' more'; }
+    else if (st && st.inputProblem) { msg = 'OBS input rejected'; bad = true; }
     else if (st && !st.fallbackLoaded && !live) { msg = 'No fallback yet, set one up in the dashboard'; }
     else if (S.info && S.info.keySource === 'twitch' && S.info.twitchConnected === false) { msg = 'Twitch not connected, connect it on the dashboard'; bad = true; }
     $('dAlert').hidden = !msg;
-    $('dAlert').className = 'alert-line' + (bad ? ' bad' : '');
+    $('dAlert').className = 'note-card' + (bad ? ' bad' : '');
     $('dAlert').textContent = msg;
   }
+
+  // The last minute of bitrate (input purple, output blue), drawn small. It is asked for every
+  // few seconds, not every second, and redrawn when the dock is resized.
+  let hist = null;
+  function curve(g, pts) {
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      const mx = (pts[i - 1][0] + pts[i][0]) / 2;
+      g.bezierCurveTo(mx, pts[i - 1][1], mx, pts[i][1], pts[i][0], pts[i][1]);
+    }
+  }
+  function drawSpark() {
+    const c = $('dSpark');
+    if (!c || !c.clientWidth) return;
+    const w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const inn = (hist && hist.inBps) || [], out = (hist && hist.outBps) || [];
+    const n = Math.max(inn.length, out.length);
+    if (n < 2) return;
+    // The scale starts a little under the lowest value, so a steady stream is a calm line and
+    // a real dip is visible (it does not start at zero, which would flatten everything).
+    const all = inn.concat(out).filter((v) => v > 0);
+    const hi = Math.max(1e6, ...all) * 1.08;
+    const lo = all.length ? Math.max(0, Math.min(...all) * 0.6) : 0;
+    const x = (i) => (i / (n - 1)) * w;
+    const y = (v) => h - 3 - (Math.max(0, v - lo) / Math.max(1, hi - lo)) * (h - 8);
+    const pts = (arr) => arr.map((v, i) => [x(i), y(v || 0)]);
+    const line = (arr, color, fill) => {
+      if (arr.length < 2) return;
+      const p = pts(arr);
+      if (fill) {
+        g.beginPath(); curve(g, p); g.lineTo(w, h); g.lineTo(0, h); g.closePath();
+        const grad = g.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, 'rgba(169, 112, 255, 0.28)'); grad.addColorStop(1, 'rgba(169, 112, 255, 0)');
+        g.fillStyle = grad; g.fill();
+      }
+      g.beginPath(); curve(g, p);
+      g.strokeStyle = color; g.lineWidth = 1.6; g.lineJoin = 'round'; g.stroke();
+    };
+    line(inn, '#a970ff', true);
+    line(out, '#6cc4f5', false);
+  }
+  async function loadHistory() {
+    if (!S.channel) return;
+    const r = await api('GET', path('/history?seconds=60'));
+    if (r.ok) { hist = r.data; drawSpark(); }
+  }
+  window.addEventListener('resize', drawSpark);
 
   async function poll() {
     const r = await api('GET', path('/status'));
@@ -122,6 +183,7 @@
     S.unreachable = !r.ok;
     if (r.ok) S.status = r.data;
     render();
+    if (r.ok && LSR.dockAsk) LSR.dockAsk.update(r.data, path(''));
   }
 
   async function act(fn) {
@@ -152,6 +214,7 @@
 
   (async () => {
     LSR.every(() => (LSR.current && !$('dMain').hidden ? poll() : null), 1000);
+    LSR.every(() => (LSR.current && !$('dMain').hidden ? loadHistory() : null), 3000);
     // A dock link carries its token in the fragment (never sent to a server).
     const frag = new URLSearchParams(location.hash.slice(1));
     const fromLink = frag.get('t');

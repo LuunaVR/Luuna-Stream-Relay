@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ type PublishRequest struct {
 	App        string
 	TcURL      string
 	StreamKey  string // publish name, including any "?query"
+	FlashVer   string // what the encoder calls itself in "connect" (OBS: "FMLE/3.0 (compatible; obs-studio/33.0.3)")
 	RemoteAddr net.Addr
 }
 
@@ -31,6 +33,7 @@ var ErrRejected = errors.New("rtmp: publish rejected")
 type ServerConn struct {
 	*Conn
 	streamID uint32
+	control  []string // the last control messages, see LastControl
 }
 
 // ServerOptions configure an accepted ingest connection.
@@ -85,6 +88,7 @@ func (s *ServerConn) AwaitPublish(ctx context.Context, authorize func(PublishReq
 				if obj, ok := args[0].(amf0.Object); ok {
 					req.App, _ = obj.Get("app").(string)
 					req.TcURL, _ = obj.Get("tcUrl").(string)
+					req.FlashVer, _ = obj.Get("flashVer").(string)
 				}
 			}
 			if err := s.writeWindowAckSize(2_500_000); err != nil {
@@ -163,6 +167,18 @@ func (s *ServerConn) AwaitPublish(ctx context.Context, authorize func(PublishReq
 	}
 }
 
+// LastControl lists the last few messages a publishing client sent that were not video, audio or
+// data (commands such as FCUnpublish, and anything else), oldest first. It is for the log, to
+// see what an encoder says when it stops.
+func (s *ServerConn) LastControl() []string { return append([]string(nil), s.control...) }
+
+func (s *ServerConn) noteControl(what string) {
+	if len(s.control) == 8 {
+		s.control = s.control[1:]
+	}
+	s.control = append(s.control, what)
+}
+
 // ReadMedia returns the next audio, video or data message from a publishing
 // client. It returns ErrUnpublished when the client ends the stream.
 func (s *ServerConn) ReadMedia() (*Message, error) {
@@ -170,6 +186,9 @@ func (s *ServerConn) ReadMedia() (*Message, error) {
 		m, err := s.ReadMessage()
 		if err != nil {
 			return nil, err
+		}
+		if m.Type != TypeAudio && m.Type != TypeVideo && m.Type != TypeDataAMF0 && m.Type != TypeDataAMF3 && m.Type != TypeCommandAMF0 && m.Type != TypeCommandAMF3 {
+			s.noteControl("type " + strconv.Itoa(int(m.Type)))
 		}
 		switch m.Type {
 		case TypeAudio, TypeVideo, TypeDataAMF0:
@@ -185,6 +204,7 @@ func (s *ServerConn) ReadMedia() (*Message, error) {
 			if err != nil {
 				return nil, err
 			}
+			s.noteControl(name)
 			switch name {
 			case "FCUnpublish", "deleteStream", "closeStream":
 				return nil, ErrUnpublished

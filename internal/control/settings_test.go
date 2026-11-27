@@ -178,3 +178,47 @@ func TestTestBroadcastCannotBeTurnedOffWhereTheRelayAllowsOnlyTests(t *testing.T
 		}
 	}
 }
+
+func TestTheBufferCanBeChosenFromZeroUpAndIsValidated(t *testing.T) {
+	s, _ := newTestServer(t, publish.ModeLocal)
+	const path = "/api/v1/channels/dev/settings"
+	buffer := func() (int, bool) {
+		rec := do(t, s, http.MethodGet, path, testToken, "")
+		var out struct {
+			BufferMs *int `json:"bufferMs"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.BufferMs == nil {
+			t.Fatalf("GET settings: %s (%v)", rec.Body, err)
+		}
+		return *out.BufferMs, true
+	}
+	if ms, _ := buffer(); ms != 2000 {
+		t.Fatalf("the default buffer is %d ms, want the configured 2000", ms)
+	}
+	if rec := do(t, s, http.MethodPut, path, testToken, `{"bufferMs":0}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT buffer 0: %d %s", rec.Code, rec.Body)
+	}
+	if ms, _ := buffer(); ms != 0 {
+		t.Fatalf("after choosing no buffer: %d ms", ms)
+	}
+	status := do(t, s, http.MethodGet, "/api/v1/channels/dev/status", testToken, "").Body.String()
+	if !strings.Contains(status, `"delayBudgetMs":0`) {
+		t.Fatalf("the status still shows the old buffer: %s", status)
+	}
+	if rec := do(t, s, http.MethodPut, path, testToken, `{"bufferMs":10000}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT buffer 10000: %d", rec.Code)
+	}
+	for _, bad := range []string{`{"bufferMs":-1}`, `{"bufferMs":10001}`, `{"bufferMs":"2000"}`, `{"bufferMs":1.5}`} {
+		rec := do(t, s, http.MethodPut, path, testToken, bad)
+		if rec.Code != http.StatusBadRequest || problemOf(t, rec).Code != codeInvalidRequest {
+			t.Errorf("%s: got %d %s, want 400 invalid_request", bad, rec.Code, rec.Body)
+		}
+	}
+	// Leaving it out puts it back to the default.
+	if rec := do(t, s, http.MethodPut, path, testToken, `{"outageLimitMinutes":10}`); rec.Code != http.StatusOK {
+		t.Fatal(rec.Code)
+	}
+	if ms, _ := buffer(); ms != 2000 {
+		t.Fatalf("a PUT without bufferMs left %d ms, want the default 2000", ms)
+	}
+}

@@ -21,6 +21,8 @@ type Config struct {
 	Control    ControlConfig    `json:"control"`
 	Publishing PublishingConfig `json:"publishing"`
 	Channels   []ChannelConfig  `json:"channels"`
+	// Access limits who may use the relay to people an admin approves (see AccessConfig).
+	Access *AccessConfig `json:"access"`
 	// DataDir holds recorded fallback clips (data_dir/clips/<channel>/). It is
 	// created with owner-only permissions. Empty disables recording.
 	DataDir string `json:"data_dir"`
@@ -86,6 +88,21 @@ type IngestConfig struct {
 	// neither. The pair is re-read when a proxy renews it.
 	TLSCertFile string `json:"tls_cert_file"`
 	TLSKeyFile  string `json:"tls_key_file"`
+	// TLSAnyServerName turns off the check that a client asks for the host name in
+	// public_url. By default, with a host name (not an address) in public_url, a
+	// client that asks for another name, or none, is refused before it is shown the
+	// certificate: a scan by address learns nothing. OBS asks for the name it connects to.
+	TLSAnyServerName bool `json:"tls_any_server_name"`
+	// RequireAddressApproval makes a connection that has a channel's key but comes from an
+	// address its owner has not approved wait on the dashboard until it is approved. On by
+	// default: the key sits in the address OBS is given, where a screenshot or a shared log can
+	// show it. Set to false for a relay used only on a trusted network.
+	RequireAddressApproval *bool `json:"require_address_approval"`
+}
+
+// ApprovalRequired reports whether new addresses must be approved (the default).
+func (i IngestConfig) ApprovalRequired() bool {
+	return i.RequireAddressApproval == nil || *i.RequireAddressApproval
 }
 
 type ControlConfig struct {
@@ -122,6 +139,18 @@ type OutputConfig struct {
 	// ConfigURL overrides the GetClientConfiguration upstream (default:
 	// Twitch). Local fakes are used for testing.
 	ConfigURL string `json:"config_url"`
+}
+
+// AccessConfig turns on the approval list: anyone can sign in with Twitch, but only the
+// admins, the owners of the channels in this file and the people an admin approves can
+// use the relay. Everyone else is told so and can ask for access, after accepting the
+// terms. Approving someone makes a channel for them from Channel.
+type AccessConfig struct {
+	Enabled bool `json:"enabled"`
+	// Channel is the template of the channel made for each approved person: its output
+	// (stream_key_source must be twitch), delay and fallback timing. id, twitch_user_id,
+	// ingest_key_sha256 and fallback_clip are left out: they belong to the person.
+	Channel ChannelConfig `json:"channel"`
 }
 
 type ChannelConfig struct {
@@ -230,39 +259,63 @@ func (c *Config) validate() error {
 	seen := map[string]bool{}
 	for i := range c.Channels {
 		ch := &c.Channels[i]
-		if !idPattern.MatchString(ch.ID) {
-			return fmt.Errorf("config: channel id %q must match %s", ch.ID, idPattern)
+		if err := c.validateChannel(ch, seen); err != nil {
+			return err
 		}
-		if seen[ch.ID] {
-			return fmt.Errorf("config: duplicate channel id %q", ch.ID)
+	}
+	if a := c.Access; a != nil && a.Enabled {
+		if c.Twitch == nil || c.DataDir == "" {
+			return errors.New("config: access needs the twitch section and data_dir (the list of people is stored there)")
 		}
-		seen[ch.ID] = true
-		if ch.IngestKeySHA256 != "" && len(ch.IngestKeySHA256) != 64 {
-			return fmt.Errorf("config: channel %s: ingest_key_sha256 must be a SHA-256 hex digest (or left out: the relay then makes the channel's key, shown on the dashboard)", ch.ID)
+		t := a.Channel
+		if t.ID != "" || t.TwitchUserID != "" || t.IngestKeySHA256 != "" || t.FallbackClip != "" {
+			return errors.New("config: access.channel must not set id, twitch_user_id, ingest_key_sha256 or fallback_clip (they belong to each person)")
 		}
-		if ch.TwitchUserID != "" && !userIDPattern.MatchString(ch.TwitchUserID) {
-			return fmt.Errorf("config: channel %s: twitch_user_id must be the numeric Twitch user id", ch.ID)
+		if t.Output.StreamKeySource != "twitch" {
+			return errors.New("config: access.channel.output.stream_key_source must be twitch (each person's own stream key is read from their own account)")
 		}
-		switch ch.Output.StreamKeySource {
-		case "", "file":
-		case "twitch":
-			if c.Twitch == nil || ch.TwitchUserID == "" {
-				return fmt.Errorf("config: channel %s: stream_key_source twitch needs the twitch section and twitch_user_id", ch.ID)
-			}
-		default:
-			return fmt.Errorf("config: channel %s: stream_key_source must be file or twitch", ch.ID)
+		t.ID, t.TwitchUserID = "template", "1"
+		if err := c.validateChannel(&t, map[string]bool{}); err != nil {
+			return err
 		}
-		switch ch.Output.Mode {
-		case "local", "private-test", "public":
-		default:
-			return fmt.Errorf("config: channel %s: output.mode must be local, private-test or public", ch.ID)
+	}
+	return nil
+}
+
+// validateChannel checks one channel (or the template for approved people).
+func (c *Config) validateChannel(ch *ChannelConfig, seen map[string]bool) error {
+	if !idPattern.MatchString(ch.ID) {
+		return fmt.Errorf("config: channel id %q must match %s", ch.ID, idPattern)
+	}
+	if seen[ch.ID] {
+		return fmt.Errorf("config: duplicate channel id %q", ch.ID)
+	}
+	seen[ch.ID] = true
+	if ch.IngestKeySHA256 != "" && len(ch.IngestKeySHA256) != 64 {
+		return fmt.Errorf("config: channel %s: ingest_key_sha256 must be a SHA-256 hex digest (or left out: the relay then makes the channel's key, shown on the dashboard)", ch.ID)
+	}
+	if ch.TwitchUserID != "" && !userIDPattern.MatchString(ch.TwitchUserID) {
+		return fmt.Errorf("config: channel %s: twitch_user_id must be the numeric Twitch user id", ch.ID)
+	}
+	switch ch.Output.StreamKeySource {
+	case "", "file":
+	case "twitch":
+		if c.Twitch == nil || ch.TwitchUserID == "" {
+			return fmt.Errorf("config: channel %s: stream_key_source twitch needs the twitch section and twitch_user_id", ch.ID)
 		}
-		if ch.MaxFallbackSec < 0 || ch.MaxFallbackSec > 30*60 {
-			return fmt.Errorf("config: channel %s: max_fallback_s must be between 0 (the default, 10 minutes) and 1800 (30 minutes); there is no unlimited setting", ch.ID)
-		}
-		if strings.Contains(ch.Output.ServerURL, "?") || strings.Contains(ch.Output.ServerURL, "@") {
-			return fmt.Errorf("config: channel %s: server_url must not contain credentials or a query; use stream_key_file", ch.ID)
-		}
+	default:
+		return fmt.Errorf("config: channel %s: stream_key_source must be file or twitch", ch.ID)
+	}
+	switch ch.Output.Mode {
+	case "local", "private-test", "public":
+	default:
+		return fmt.Errorf("config: channel %s: output.mode must be local, private-test or public", ch.ID)
+	}
+	if ch.MaxFallbackSec < 0 || ch.MaxFallbackSec > 30*60 {
+		return fmt.Errorf("config: channel %s: max_fallback_s must be between 0 (the default, 10 minutes) and 1800 (30 minutes); there is no unlimited setting", ch.ID)
+	}
+	if strings.Contains(ch.Output.ServerURL, "?") || strings.Contains(ch.Output.ServerURL, "@") {
+		return fmt.Errorf("config: channel %s: server_url must not contain credentials or a query; use stream_key_file", ch.ID)
 	}
 	return nil
 }

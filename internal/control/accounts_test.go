@@ -25,15 +25,19 @@ type acctRig struct {
 	svc    *twitchauth.Service
 	store  *twitchauth.Store
 	keyErr error
+	// allowAll lets any Twitch account sign in (the approval list then decides what they may do).
+	allowAll bool
+	// clipDirs gives a channel a folder for its clips (so it can keep an uploaded video).
+	clipDirs map[string]string
 }
 
 var noFollowClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func newAcctRig(t *testing.T) *acctRig {
 	t.Helper()
-	r := &acctRig{t: t}
+	r := &acctRig{t: t, clipDirs: map[string]string{"alice": t.TempDir(), "bob": t.TempDir()}}
 	mkChan := func(id, owner, source string) ChannelEntry {
-		ch := relay.NewChannel(id, relay.Config{})
+		ch := relay.NewChannel(id, relay.Config{ClipDir: r.clipDirs[id]})
 		t.Cleanup(ch.Close)
 		return ChannelEntry{Channel: ch, Mode: publish.ModeLocal, OwnerTwitchID: owner, KeySource: source, Target: func() (publish.Target, error) {
 			if r.keyErr != nil {
@@ -63,7 +67,7 @@ func newAcctRig(t *testing.T) *acctRig {
 	r.store, _ = twitchauth.NewStore(filepath.Join(dir, "accounts"), "control-test-secret-"+strings.Repeat("7", 30))
 	sess, _ := twitchauth.NewSessions("", time.Hour)
 	r.svc = twitchauth.NewService(twitchauth.Options{Client: cl, Store: r.store, Sessions: sess, Log: slog.New(slog.DiscardHandler),
-		Allowed: func(id string) bool { return id == "1001" || id == "1002" || id == "1004" }})
+		Allowed: func(id string) bool { return r.allowAll || id == "1001" || id == "1002" || id == "1004" }})
 	s.EnableAccounts(r.svc, false)
 	s.SetAdmins([]string{"1004"})
 	return r

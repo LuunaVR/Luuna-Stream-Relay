@@ -18,6 +18,10 @@ type meResponse struct {
 	ChannelID   string   `json:"channelId,omitempty"` // dock only
 	Scopes      []string `json:"scopes"`
 	Connected   *bool    `json:"twitchConnected,omitempty"`
+	// Access is where this person stands with the approval list (only when it is used).
+	Access *accessInfo `json:"access,omitempty"`
+	// PendingAccess is how many people wait for an admin to decide (admins only).
+	PendingAccess int `json:"pendingAccess,omitempty"`
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, p principal) {
@@ -27,6 +31,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, p principal) {
 		m.Connected = &ok
 		m.DisplayName = s.accounts.DisplayName(p.userID)
 		m.AvatarURL = "/api/v1/users/" + p.userID + "/avatar"
+		if s.access != nil {
+			info := s.accessFor(p.userID, time.Now())
+			m.Access = &info
+		}
+	}
+	if p.scopes&scopeAdmin != 0 && s.access != nil {
+		m.PendingAccess = s.access.Pending()
 	}
 	writeJSON(w, http.StatusOK, m)
 }

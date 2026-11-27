@@ -1,0 +1,10 @@
+# Caddy with the Porkbun DNS plugin. The certificate is proven through DNS (a temporary
+# record in the domain's zone, made with Porkbun's API), so Let's Encrypt never has to
+# reach this server and ports 80 and 443 stay closed. Built on the server by
+# compose.prod.yaml; the plugin's name and settings are in its README
+# (github.com/caddy-dns/porkbun). Pin the base images by digest after the first build.
+FROM caddy:2-builder AS builder
+RUN xcaddy build --with github.com/caddy-dns/porkbun
+
+FROM caddy:2-alpine
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

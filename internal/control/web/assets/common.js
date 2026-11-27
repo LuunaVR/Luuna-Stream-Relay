@@ -76,6 +76,14 @@
     const hh = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
     return (hh ? hh + ':' : '') + String(m).padStart(hh ? 2 : 1, '0') + ':' + String(sec).padStart(2, '0');
   };
+  // "just now", "5 min ago", "3 h ago", "2 d ago".
+  LSR.fmtAgo = (iso, now) => {
+    const sec = Math.max(0, Math.round(((now || Date.now()) - new Date(iso).getTime()) / 1000));
+    if (sec < 45) return 'just now';
+    if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' min ago';
+    if (sec < 86400) return Math.round(sec / 3600) + ' h ago';
+    return Math.round(sec / 86400) + ' d ago';
+  };
   LSR.fmtClock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   // --------------------------------------------------------------- tokens --
@@ -149,11 +157,18 @@
     not_in_outage: 'Only while the stream is on the fallback',
     stream_running: 'Stop the stream first',
   };
-  LSR.errorText = (res) => ERRORS[res.code] || (res.data && res.data.detail) || 'Something went wrong';
+  // A colon is always followed by a capital: the relay's own messages ("input rejected:
+  // frame rate changed") are written in lower case, so they are fixed here when shown.
+  LSR.cap = (text) => String(text).replace(/: ([a-z])/g, (m, c) => ': ' + c.toUpperCase());
+
+  LSR.errorText = (res) => LSR.cap(ERRORS[res.code] || (res.data && res.data.detail) || 'Something went wrong');
 
   // ----------------------------------------------------------------- toast --
   let toastTimer = 0;
+  // Only problems pop up at the bottom of the page. Things that worked just show their
+  // result on the page, with no message.
   LSR.toast = function toast(text, bad) {
+    if (!bad) return;
     let box = $('toast');
     if (!box) { box = h('div', { id: 'toast', role: 'status', 'aria-live': 'polite' }); document.body.append(box); }
     box.className = 'toast' + (bad ? ' bad' : '');
@@ -167,29 +182,49 @@
   (function tooltips() {
     let tip = null, target = null;
     const ensure = () => tip || (tip = $('tip') || document.body.appendChild(h('div', { id: 'tip', role: 'tooltip', hidden: true })));
-    function show(el) {
+    // The note sits up and to the right of the cursor and follows it. Without a cursor
+    // (keyboard focus, a tap) it sits over the element instead.
+    let following = false;
+    function place(t, x, y) {
+      const tw = t.offsetWidth, th = t.offsetHeight;
+      let left = x + 14, top = y - th - 14;
+      if (left + tw > window.innerWidth - 8) left = x - tw - 14;
+      if (top < 8) top = y + 18;
+      t.style.left = Math.max(8, left) + 'px';
+      t.style.top = Math.max(8, top) + 'px';
+    }
+    function show(el, at) {
       const text = el.getAttribute('data-tip');
       if (!text) return;
       const t = ensure();
       target = el;
       t.textContent = text;
+      t.classList.remove('show');
       t.hidden = false;
       el.setAttribute('aria-describedby', 'tip');
-      const r = el.getBoundingClientRect();
-      const tw = t.offsetWidth, th = t.offsetHeight;
-      let x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), window.innerWidth - tw - 8);
-      let y = r.top - th - 8;
-      if (y < 8) y = r.bottom + 8;
-      t.style.left = x + 'px';
-      t.style.top = y + 'px';
+      following = !!at;
+      if (at) place(t, at.x, at.y);
+      else {
+        const r = el.getBoundingClientRect();
+        const tw = t.offsetWidth, th = t.offsetHeight;
+        const x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), window.innerWidth - tw - 8);
+        let y = r.top - th - 8;
+        if (y < 8) y = r.bottom + 8;
+        t.style.left = x + 'px';
+        t.style.top = y + 'px';
+      }
+      void t.offsetWidth; // start from invisible, then fade in (see #tip in base.css)
+      t.classList.add('show');
     }
     function hide() {
-      if (tip) tip.hidden = true;
+      if (tip) { tip.classList.remove('show'); tip.hidden = true; }
       if (target) target.removeAttribute('aria-describedby');
       target = null;
+      following = false;
     }
     const find = (e) => (e.target instanceof Element ? e.target.closest('[data-tip]') : null);
-    document.addEventListener('mouseover', (e) => { const el = find(e); if (el && el !== target) show(el); });
+    document.addEventListener('mouseover', (e) => { const el = find(e); if (el && el !== target) show(el, { x: e.clientX, y: e.clientY }); });
+    document.addEventListener('mousemove', (e) => { if (following && tip) place(tip, e.clientX, e.clientY); });
     document.addEventListener('mouseout', (e) => { const el = find(e); if (el && !el.contains(e.relatedTarget)) hide(); });
     document.addEventListener('focusin', (e) => { const el = find(e); if (el) show(el); });
     document.addEventListener('focusout', hide);
@@ -201,6 +236,19 @@
       if (el) { show(el); setTimeout(hide, 2500); }
     }, { passive: true });
   })();
+
+  // The numbers under a slider sit exactly under the handle at that value: the handle
+  // travels from half its width to half its width short of the end of the track.
+  LSR.alignTicks = function alignTicks() {
+    for (const t of document.querySelectorAll('.ticks')) {
+      const labels = Array.from(t.children);
+      labels.forEach((l, i) => {
+        const f = labels.length > 1 ? i / (labels.length - 1) : 0;
+        l.style.left = 'calc(var(--thumb) / 2 + ' + f + ' * (100% - var(--thumb)))';
+      });
+    }
+  };
+  LSR.alignTicks();
 
   // Escape closes any open dialog (the confirm dialog answers "no" itself).
   document.addEventListener('keydown', (e) => {

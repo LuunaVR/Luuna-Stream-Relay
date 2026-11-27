@@ -11,10 +11,19 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/fallbackgen"
 	"github.com/LuunaVR/Luuna-Stream-Relay/internal/relay"
 )
+
+// videoSlot lets one video be prepared at a time on the host: preparing one takes
+// minutes of CPU, and two at once would starve the relay's real-time work.
+var videoSlot sync.Mutex
+
+// errVideoBusy is for a video that arrives while another one is being prepared
+// (on any channel).
+var errVideoBusy = errors.New("another video is being prepared on this relay, try again in a few minutes")
 
 // Generator implements relay.ClipGenerator with FFmpeg + x265.
 type Generator struct {
@@ -22,6 +31,10 @@ type Generator struct {
 	FFmpeg string
 	// Seconds is the length of generated clips (default 8).
 	Seconds float64
+	// TempDir is where an uploaded video is written while FFmpeg reads it: a
+	// directory on the relay's data volume (default: the system's temporary
+	// directory, which in a container is small and in memory).
+	TempDir string
 }
 
 // New returns a generator.
@@ -50,19 +63,25 @@ func (o observer) Reference() (any, bool, error) {
 	}
 }
 
-func (g *Generator) Generate(ctx context.Context, ref any, kind relay.GenKind, image []byte, padKbps int) ([]byte, error) {
+func (g *Generator) Generate(ctx context.Context, ref any, kind relay.GenKind, upload []byte, padKbps int) ([]byte, error) {
 	r, ok := ref.(*fallbackgen.Reference)
 	if !ok || r == nil {
 		return nil, errors.New("no encoder settings to work from")
 	}
-	opt := fallbackgen.Options{FFmpeg: g.FFmpeg, Seconds: g.Seconds, PadKbps: padKbps}
+	opt := fallbackgen.Options{FFmpeg: g.FFmpeg, Seconds: g.Seconds, PadKbps: padKbps, TempDir: g.TempDir}
 	var res *fallbackgen.Result
 	var err error
 	switch kind {
 	case relay.GenBlack:
 		res, err = fallbackgen.GenerateBlack(ctx, r, opt)
 	case relay.GenImage:
-		res, err = fallbackgen.GenerateImage(ctx, r, image, opt)
+		res, err = fallbackgen.GenerateImage(ctx, r, upload, opt)
+	case relay.GenVideo:
+		if !videoSlot.TryLock() {
+			return nil, errVideoBusy
+		}
+		defer videoSlot.Unlock()
+		res, err = fallbackgen.GenerateVideo(ctx, r, upload, opt)
 	default:
 		return nil, fmt.Errorf("unknown fallback kind %q", kind)
 	}
@@ -73,6 +92,11 @@ func (g *Generator) Generate(ctx context.Context, ref any, kind relay.GenKind, i
 }
 
 func (g *Generator) CheckImage(data []byte) error { return fallbackgen.CheckImage(data) }
+
+func (g *Generator) CheckVideo(data []byte) error {
+	_, err := fallbackgen.CheckVideo(g.FFmpeg, g.TempDir, data)
+	return err
+}
 
 // ReferenceKey identifies the decoder configuration: references with the same
 // key make interchangeable clips.

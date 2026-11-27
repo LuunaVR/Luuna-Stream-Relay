@@ -226,7 +226,7 @@ func TestBitWriterExpGolomb(t *testing.T) {
 	w.byteAlignment()
 	r := &bitReader{b: w.out}
 	for _, v := range []uint32{0, 1, 2, 3, 4, 7, 8, 100, 1000} {
-		if got := r.ue(); got != v {
+		if got := uint32(r.ue()); got != v {
 			t.Fatalf("ue: got %d want %d", got, v)
 		}
 	}
@@ -235,36 +235,4 @@ func TestBitWriterExpGolomb(t *testing.T) {
 			t.Fatalf("se: got %d want %d", got, v)
 		}
 	}
-}
-
-// bitReader here mirrors the media package's private one, for tests only.
-type bitReader struct {
-	b   []byte
-	pos int
-}
-
-func (r *bitReader) bit() uint32 {
-	v := uint32(r.b[r.pos/8]>>(7-r.pos%8)) & 1
-	r.pos++
-	return v
-}
-
-func (r *bitReader) ue() uint32 {
-	z := 0
-	for r.bit() == 0 {
-		z++
-	}
-	v := uint32(1)
-	for i := 0; i < z; i++ {
-		v = v<<1 | r.bit()
-	}
-	return v - 1
-}
-
-func (r *bitReader) se() int {
-	v := r.ue()
-	if v&1 == 1 {
-		return int((v + 1) / 2)
-	}
-	return -int(v / 2)
 }

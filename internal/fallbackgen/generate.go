@@ -31,6 +31,15 @@ type Options struct {
 	Timeout time.Duration
 	// SkipVerify turns off the decode self-check (not recommended).
 	SkipVerify bool
+	// VideoPreset is the x265 preset used for uploaded videos (default
+	// superfast: a minute of 1440p60 has to be ready within VideoTimeout).
+	VideoPreset string
+	// Threads is how many threads the video encoder and decoder may use
+	// (default 2), so preparing a video leaves the relay its CPU.
+	Threads int
+	// TempDir is where an uploaded video is written for FFmpeg to read (default:
+	// the system's temporary directory).
+	TempDir string
 
 	// x265Extra is appended to the derived x265 parameters (tests only).
 	x265Extra string
@@ -47,6 +56,7 @@ type Info struct {
 	ClipBytes  int
 	EncodeTime time.Duration
 	Verified   bool
+	VideoSound bool // an uploaded video's own sound is in the clip (otherwise the clip is silent)
 }
 
 // Result is a generated clip in FLV form, loadable by relay.LoadClipFLV.
@@ -154,93 +164,31 @@ func generate(ctx context.Context, ref *Reference, canvas *rgbImage, opt Options
 	dts := func(i int) int64 { return int64(math.Round(float64(i) * ref.FrameMs)) }
 	durationMs := dts(total)
 
-	var buf bytes.Buffer
-	w, err := media.NewFLVWriter(&buf)
-	if err != nil {
-		return nil, err
-	}
-	if len(ref.Metadata) > 0 {
-		if err := w.WriteTag(media.Tag{Type: 18, Body: ref.Metadata}); err != nil {
-			return nil, err
-		}
-	}
-	for _, h := range ref.Headers {
-		if err := w.WriteTag(media.Tag{Type: h.Type, Body: h.Body}); err != nil {
-			return nil, err
-		}
-	}
-
-	type tagAt struct {
-		ts   int64
-		kind int // video first at equal times
-		tag  media.Tag
-	}
-	var tags []tagAt
 	padTarget := 0
 	if opt.PadKbps > 0 {
 		padTarget = int(float64(opt.PadKbps) * 1000 / 8 * ref.FrameMs / 1000)
 	}
-	videoBytes := 0
-	for i := 0; i <= total; i++ {
+	flv, videoBytes, err := writeClip(ref, total, func(i int) (bool, [][]byte) {
 		var au [][]byte
-		key := i%gop == 0
-		if key {
+		if i%gop == 0 {
 			au = append(au, ref.IDRPrefix...)
 			au = append(au, idrNALs...)
 			au = append(au, ref.IDRSuffix...)
-		} else {
-			au = append(au, ref.PPrefix...)
-			au = append(au, skip.NAL(uint32(i%gop)))
-			au = append(au, ref.PSuffix...)
+			return true, au
 		}
-		payload := lengthPrefixed(au, ref.LengthSize)
-		if padTarget > len(payload)+ref.LengthSize+3 {
-			filler := make([]byte, padTarget-len(payload)-ref.LengthSize)
-			filler[0], filler[1] = 38<<1, 1 // filler data NAL header
-			for k := 2; k < len(filler)-1; k++ {
-				filler[k] = 0xff
-			}
-			filler[len(filler)-1] = 0x80
-			payload = lengthPrefixed([][]byte{filler}, ref.LengthSize, payload)
-		}
-		body, err := media.BuildVideo(ref.VideoKey.ID, media.FourCCHEVC, media.TypeCodedFrames, key, ref.IDRCTS, payload)
-		if err != nil {
-			return nil, err
-		}
-		if i < total {
-			videoBytes += len(payload)
-		}
-		tags = append(tags, tagAt{ts: dts(i), kind: 0, tag: media.Tag{Type: 9, Timestamp: uint32(dts(i)), Body: body}})
-	}
-	for _, a := range ref.Audio {
-		for k := 0; float64(k)*a.FrameMs < float64(durationMs); k++ {
-			ts := int64(math.Round(float64(k) * a.FrameMs))
-			body, err := media.BuildAudio(a.Key.ID, media.FourCCAAC, media.TypeCodedFrames, a.Silent)
-			if err != nil {
-				return nil, err
-			}
-			tags = append(tags, tagAt{ts: ts, kind: 1, tag: media.Tag{Type: 8, Timestamp: uint32(ts), Body: body}})
-		}
-	}
-	slices.SortStableFunc(tags, func(a, b tagAt) int {
-		if a.ts != b.ts {
-			return int(a.ts - b.ts)
-		}
-		return a.kind - b.kind
-	})
-	for _, t := range tags {
-		if err := w.WriteTag(t.tag); err != nil {
-			return nil, err
-		}
-	}
-	if err := w.Flush(); err != nil {
+		au = append(au, ref.PPrefix...)
+		au = append(au, skip.NAL(uint32(i%gop)))
+		au = append(au, ref.PSuffix...)
+		return false, au
+	}, func(_, n int) int { return padTarget }, nil)
+	if err != nil {
 		return nil, err
 	}
 
-	res := &Result{FLV: buf.Bytes(), Info: Info{
+	res := &Result{FLV: flv, Info: Info{
 		Frames: total, GOPs: nGOPs, DurationMs: durationMs, IDRBytes: idrBytes, CRF: crf,
 		AvgKbps:   float64(videoBytes) * 8 / (float64(durationMs) / 1000) / 1000,
-		ClipBytes: buf.Len(),
+		ClipBytes: len(flv),
 	}}
 
 	// 4. Self-check: decode a stream made of this clip's own pictures under the
@@ -354,4 +302,90 @@ func verifyDecode(ctx context.Context, ffmpeg string, timeout time.Duration, ref
 		}
 	}
 	return nil
+}
+
+// writeClip assembles the clip's FLV: the metadata and sequence headers copied
+// from the reference, total video access units plus one closing keyframe (the
+// loader ends the loop just before it), and silent audio for every audio track.
+// au returns access unit i as NAL units and whether it is a keyframe; padTo
+// returns the size an access unit of n bytes is padded to (0 or less than n:
+// not padded). It reports the bytes of the loop's video (padding included).
+// audio, when not nil, holds the AAC frames to use for each audio track of the reference instead
+// of silence (a track with nil frames stays silent).
+func writeClip(ref *Reference, total int, au func(i int) (key bool, nals [][]byte), padTo func(i, n int) int, audio [][][]byte) (flv []byte, videoBytes int, err error) {
+	dts := func(i int) int64 { return int64(math.Round(float64(i) * ref.FrameMs)) }
+	durationMs := dts(total)
+
+	var buf bytes.Buffer
+	w, err := media.NewFLVWriter(&buf)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(ref.Metadata) > 0 {
+		if err := w.WriteTag(media.Tag{Type: 18, Body: ref.Metadata}); err != nil {
+			return nil, 0, err
+		}
+	}
+	for _, h := range ref.Headers {
+		if err := w.WriteTag(media.Tag{Type: h.Type, Body: h.Body}); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	type tagAt struct {
+		ts   int64
+		kind int // video first at equal times
+		tag  media.Tag
+	}
+	var tags []tagAt
+	for i := 0; i <= total; i++ {
+		key, nals := au(i)
+		payload := lengthPrefixed(nals, ref.LengthSize)
+		if target := padTo(i, len(payload)); target > len(payload)+ref.LengthSize+3 {
+			filler := make([]byte, target-len(payload)-ref.LengthSize)
+			filler[0], filler[1] = 38<<1, 1 // filler data NAL header
+			for k := 2; k < len(filler)-1; k++ {
+				filler[k] = 0xff
+			}
+			filler[len(filler)-1] = 0x80
+			payload = lengthPrefixed([][]byte{filler}, ref.LengthSize, payload)
+		}
+		body, err := media.BuildVideo(ref.VideoKey.ID, media.FourCCHEVC, media.TypeCodedFrames, key, ref.IDRCTS, payload)
+		if err != nil {
+			return nil, 0, err
+		}
+		if i < total {
+			videoBytes += len(payload)
+		}
+		tags = append(tags, tagAt{ts: dts(i), kind: 0, tag: media.Tag{Type: 9, Timestamp: uint32(dts(i)), Body: body}})
+	}
+	for ai, a := range ref.Audio {
+		for k := 0; float64(k)*a.FrameMs < float64(durationMs); k++ {
+			ts := int64(math.Round(float64(k) * a.FrameMs))
+			frame := a.Silent
+			if ai < len(audio) && k < len(audio[ai]) {
+				frame = audio[ai][k]
+			}
+			body, err := media.BuildAudio(a.Key.ID, media.FourCCAAC, media.TypeCodedFrames, frame)
+			if err != nil {
+				return nil, 0, err
+			}
+			tags = append(tags, tagAt{ts: ts, kind: 1, tag: media.Tag{Type: 8, Timestamp: uint32(ts), Body: body}})
+		}
+	}
+	slices.SortStableFunc(tags, func(a, b tagAt) int {
+		if a.ts != b.ts {
+			return int(a.ts - b.ts)
+		}
+		return a.kind - b.kind
+	})
+	for _, t := range tags {
+		if err := w.WriteTag(t.tag); err != nil {
+			return nil, 0, err
+		}
+	}
+	if err := w.Flush(); err != nil {
+		return nil, 0, err
+	}
+	return buf.Bytes(), videoBytes, nil
 }

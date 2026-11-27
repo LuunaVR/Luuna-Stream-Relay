@@ -16,6 +16,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/access"
+	"github.com/LuunaVR/Luuna-Stream-Relay/internal/addrapprove"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -46,7 +48,8 @@ type ChannelEntry struct {
 	OwnerTwitchID string
 	// IngestURL is the address OBS publishes to (shown on the Connections tab).
 	IngestURL string
-	// EnhancedBroadcasting says OBS must be launched with --config-url.
+	// EnhancedBroadcasting says OBS gets its multitrack settings from the relay (a launch
+	// option, or the settings the relay makes for Config Override).
 	EnhancedBroadcasting bool
 	// KeySource says where the Twitch stream key comes from: "file" or
 	// "twitch" (fetched from the owner's connected account). Shown by the UI;
@@ -62,7 +65,8 @@ const (
 	scopeControl                   // start/stop the output, switch fallback
 	scopeManage                    // recording, dock links, Twitch connection
 	scopeAdmin                     // the admin panel: every channel and user
-	scopeUser    = scopeRead | scopeControl | scopeManage
+	scopeSelf                      // who am I, my access and the terms; every credential has it
+	scopeUser    = scopeRead | scopeControl | scopeManage | scopeSelf
 	scopeAll     = scopeUser | scopeAdmin
 )
 
@@ -95,23 +99,29 @@ type principal struct {
 
 // Server is the control API.
 type Server struct {
-	channels  map[string]ChannelEntry
-	tokenHash [32]byte
-	log       *slog.Logger
-	mux       *http.ServeMux
-	accounts  *twitchauth.Service // nil: Twitch sign-in is off
-	docks     *DockTokens
-	dockKey   string // the operator token: encrypts the stored dock links and relay keys
-	relayKeys *relaykeys.Store
-	usage     *usage.Store
-	logs      *logbuf.Buffer
-	admins    map[string]bool // Twitch user ids with the admin scope
-	trusted   []netip.Prefix  // reverse proxies whose X-Forwarded-For is believed
-	about     AboutInfo
-	routes    []string
+	reg         *Registry
+	access      *access.Store // nil: everybody who can sign in may use the relay
+	provisioner Provisioner
+	tokenHash   [32]byte
+	log         *slog.Logger
+	mux         *http.ServeMux
+	accounts    *twitchauth.Service // nil: Twitch sign-in is off
+	docks       *DockTokens
+	dockKey     string // the operator token: encrypts the stored dock links and relay keys
+	relayKeys   *relaykeys.Store
+	obsConfig   OBSConfigurer // makes the settings to give OBS (nil: not offered)
+	usage       *usage.Store
+	logs        *logbuf.Buffer
+	previewer   Previewer       // nil: no preview
+	admins      map[string]bool // Twitch user ids with the admin scope
+	trusted     []netip.Prefix  // reverse proxies whose X-Forwarded-For is believed
+	about       AboutInfo
+	routes      []string
 
-	loginLim *limiter // login redirects, callback, code exchange
-	failLim  *limiter // failed bearer authentications, per address
+	loginLim       *limiter           // login redirects, callback, code exchange
+	addresses      *addrapprove.Store // the addresses OBS may connect from (nil: not asked)
+	videoDownloads downloadLimiter    // when each channel's uploaded video was last downloaded
+	failLim        *limiter           // failed bearer authentications, per address
 }
 
 // New creates the API. token is the admin bearer token (secret). ebConfig,
@@ -126,7 +136,7 @@ func New(channels map[string]ChannelEntry, token string, log *slog.Logger, ebCon
 	rk, _ := relaykeys.New("")
 	rk.SetSecret(token)
 	s := &Server{
-		channels: channels, tokenHash: sha256.Sum256([]byte(token)), log: log, mux: http.NewServeMux(),
+		reg: NewRegistry(channels), tokenHash: sha256.Sum256([]byte(token)), log: log, mux: http.NewServeMux(),
 		docks: docks, dockKey: token, relayKeys: rk, loginLim: newLimiter(30, 20), failLim: newLimiter(20, 20),
 	}
 	s.registerUI()
@@ -196,8 +206,11 @@ func (s *Server) registerAPI() {
 	s.handle("GET", "/readyz", http.HandlerFunc(s.readyz))
 	s.handle("GET", "/api/v1/auth/providers", http.HandlerFunc(s.providers))
 	s.handle("GET", "/api/v1/about", http.HandlerFunc(s.aboutInfo))
-	s.handle("GET", "/api/v1/me", s.secured(scopeRead, s.me))
-	s.handle("DELETE", "/api/v1/sessions/current", s.secured(scopeRead, s.deleteSession))
+	s.handle("GET", "/api/v1/me", s.secured(scopeSelf, s.me))
+	s.handle("DELETE", "/api/v1/sessions/current", s.secured(scopeSelf, s.deleteSession))
+	s.handle("GET", "/api/v1/access", s.secured(scopeSelf, s.myAccess))
+	s.handle("POST", "/api/v1/access/request", s.secured(scopeSelf, s.requestAccess))
+	s.handle("POST", "/api/v1/access/terms", s.secured(scopeSelf, s.acceptTerms))
 	s.handle("GET", "/api/v1/system", s.secured(scopeAdmin, func(w http.ResponseWriter, r *http.Request, _ principal) {
 		writeJSON(w, http.StatusOK, ReadSystemStats())
 	}))
@@ -205,14 +218,24 @@ func (s *Server) registerAPI() {
 	s.handle("GET", "/api/v1/channels/{id}", s.onChannel(scopeRead, s.getChannel))
 	s.handle("GET", "/api/v1/channels/{id}/status", s.onChannel(scopeRead, s.status))
 	s.handle("GET", "/api/v1/channels/{id}/history", s.onChannel(scopeRead, s.history))
+	s.handle("GET", "/api/v1/channels/{id}/preview", s.onChannel(scopeRead, s.preview))
 	s.handle("POST", "/api/v1/channels/{id}/output", s.onChannel(scopeControl, s.startOutput))
 	s.handle("DELETE", "/api/v1/channels/{id}/output", s.onChannel(scopeControl, s.stopOutput))
 	s.handle("POST", "/api/v1/channels/{id}/output/add-time", s.onChannel(scopeControl, s.addOutageTime))
 	s.handle("GET", "/api/v1/channels/{id}/settings", s.onChannel(scopeRead, s.getSettings))
 	s.handle("PUT", "/api/v1/channels/{id}/settings", s.onChannel(scopeManage, s.putSettings))
+	s.handle("GET", "/api/v1/channels/{id}/obs-settings", s.onChannel(scopeManage, s.obsSettings))
 	s.handle("PUT", "/api/v1/channels/{id}/fallback/manual", s.onChannel(scopeControl, s.putFallback))
+	s.handle("DELETE", "/api/v1/channels/{id}/fallback", s.onChannel(scopeManage, s.deleteFallback))
 	s.handle("POST", "/api/v1/channels/{id}/fallback/black", s.onChannel(scopeManage, s.prepareBlack))
 	s.handle("POST", "/api/v1/channels/{id}/fallback/image", s.onChannel(scopeManage, s.prepareImage))
+	s.handle("POST", "/api/v1/channels/{id}/fallback/video", s.onChannel(scopeManage, s.prepareVideo))
+	s.handle("GET", "/api/v1/channels/{id}/fallback/video", s.onChannel(scopeManage, s.downloadVideo))
+	// A dock can answer a request for its own channel, so a connection waiting for approval is
+	// answered from inside OBS (it can start and stop the stream already).
+	s.handle("GET", "/api/v1/channels/{id}/addresses", s.onChannel(scopeControl, s.listAddresses))
+	s.handle("POST", "/api/v1/channels/{id}/addresses/{addr}/approve", s.onChannel(scopeControl, s.approveAddress))
+	s.handle("DELETE", "/api/v1/channels/{id}/addresses/{addr}", s.onChannel(scopeControl, s.removeAddress))
 	s.handle("POST", "/api/v1/channels/{id}/fallback/recording", s.onChannel(scopeManage, s.startRecording))
 	s.handle("DELETE", "/api/v1/channels/{id}/fallback/recording", s.onChannel(scopeManage, s.cancelRecording))
 	s.handle("GET", "/api/v1/channels/{id}/relay-key", s.onChannel(scopeManage, s.getRelayKey))
@@ -225,6 +248,10 @@ func (s *Server) registerAPI() {
 	s.handle("GET", "/api/v1/admin/logs", s.secured(scopeAdmin, s.adminLogs))
 	s.handle("GET", "/api/v1/admin/users", s.secured(scopeAdmin, s.adminUsers))
 	s.handle("DELETE", "/api/v1/admin/users/{userId}/sessions", s.secured(scopeAdmin, s.adminSignOutUser))
+	s.handle("GET", "/api/v1/admin/access", s.secured(scopeAdmin, s.adminAccess))
+	s.handle("POST", "/api/v1/admin/access/{userId}/approve", s.secured(scopeAdmin, s.decideAccess("approve")))
+	s.handle("POST", "/api/v1/admin/access/{userId}/deny", s.secured(scopeAdmin, s.decideAccess("deny")))
+	s.handle("POST", "/api/v1/admin/access/{userId}/revoke", s.secured(scopeAdmin, s.decideAccess("revoke")))
 }
 
 // EnableAccounts turns on "sign in with Twitch": the login routes, the code
@@ -239,7 +266,7 @@ func (s *Server) EnableAccounts(svc *twitchauth.Service, secureCookies bool) {
 	s.handle("POST", "/api/v1/me/twitch/connect", s.secured(scopeManage, s.connectTwitch))
 	s.handle("DELETE", "/api/v1/me/twitch", s.secured(scopeManage, s.disconnectTwitch))
 	s.handle("POST", "/api/v1/me/twitch/check", s.secured(scopeManage, s.checkTwitch))
-	s.handle("GET", "/api/v1/users/{userId}/avatar", s.secured(scopeRead, s.userAvatar))
+	s.handle("GET", "/api/v1/users/{userId}/avatar", s.secured(scopeSelf, s.userAvatar))
 	s.handle("DELETE", "/api/v1/admin/users/{userId}/twitch", s.secured(scopeAdmin, s.adminDisconnectUser))
 }
 
@@ -265,8 +292,11 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		limit := int64(64 << 10)
-		if pattern == "POST /api/v1/channels/{id}/fallback/image" {
-			limit = maxImageUpload + 1<<10 // a picture upload is the one large request
+		switch pattern {
+		case "POST /api/v1/channels/{id}/fallback/image":
+			limit = maxImageUpload + 1<<10 // a picture or a video upload is a large request
+		case "POST /api/v1/channels/{id}/fallback/video":
+			limit = maxVideoUpload + 1<<10
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		s.mux.ServeHTTP(w, r)
@@ -328,7 +358,7 @@ func (s *Server) authenticate(r *http.Request) (principal, bool) {
 	}
 	if strings.HasPrefix(tok, "lsd_") {
 		if d, ok := s.docks.Lookup(tok); ok {
-			return principal{kind: "dock", userID: d.OwnerID, channel: d.Channel, scopes: scopeRead | scopeControl, token: tok}, true
+			return principal{kind: "dock", userID: d.OwnerID, channel: d.Channel, scopes: scopeRead | scopeControl | scopeSelf, token: tok}, true
 		}
 		return principal{}, false
 	}
@@ -337,6 +367,8 @@ func (s *Server) authenticate(r *http.Request) (principal, bool) {
 			sc := scopeUser
 			if s.admins[sess.UserID] {
 				sc = scopeAll
+			} else if !s.accessFor(sess.UserID, time.Now()).hasAccess() {
+				sc = scopeSelf // signed in, but not (yet) allowed to use the relay: only their own access page
 			}
 			return principal{kind: "twitch", userID: sess.UserID, login: sess.Login, scopes: sc, token: tok}, true
 		}
@@ -396,7 +428,10 @@ type channelHandler func(w http.ResponseWriter, r *http.Request, e ChannelEntry,
 // cannot reach looks the same as one that does not exist.
 func (s *Server) onChannel(sc scope, next channelHandler) http.Handler {
 	return s.secured(sc, func(w http.ResponseWriter, r *http.Request, p principal) {
-		e, ok := s.channels[r.PathValue("id")]
+		e, ok := s.reg.Get(r.PathValue("id"))
+		if ok && p.scopes&scopeAdmin == 0 && !s.reg.Enabled(r.PathValue("id")) {
+			ok = false // a channel that was switched off is not there for its owner
+		}
 		if !ok || !p.canAccess(e) {
 			fail(w, r, http.StatusNotFound, codeNotFound, "unknown channel")
 			return
@@ -426,7 +461,7 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 
 // readyz reports whether every channel's loop is answering.
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
-	for id, e := range s.channels {
+	for id, e := range s.reg.All() {
 		if _, err := e.Channel.Status(); err != nil {
 			s.log.Warn("not ready", "channel", id, "error", err.Error())
 			fail(w, r, http.StatusServiceUnavailable, codeUnavailable, "a channel is not responding")
