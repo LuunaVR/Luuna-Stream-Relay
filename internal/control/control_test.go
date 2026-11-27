@@ -499,3 +499,24 @@ func TestHistoryIsServedWithTheirBoundsAndRefusesBadRequests(t *testing.T) {
 		t.Fatalf("without a credential: %d", rec.Code)
 	}
 }
+
+func TestRatesAreSmallAndNeedNoMoreThanReadAccess(t *testing.T) {
+	s, _ := newTestServer(t, publish.ModeLocal)
+	rec := do(t, s, http.MethodGet, "/api/v1/channels/dev/rates", testToken, "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %v", rec.Code, rec.Header())
+	}
+	var r map[string]float64
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r["inBps"]; !ok {
+		t.Fatalf("%s", rec.Body)
+	}
+	if _, ok := r["outBps"]; !ok || len(rec.Body.Bytes()) > 100 {
+		t.Fatalf("%d bytes: %s", rec.Body.Len(), rec.Body)
+	}
+	if rec = do(t, s, http.MethodGet, "/api/v1/channels/dev/rates", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("without a token: %d", rec.Code)
+	}
+}

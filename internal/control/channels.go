@@ -83,6 +83,13 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, e ChannelEntry, 
 	writeJSON(w, http.StatusOK, out)
 }
 
+// rates is the bitrate in and out averaged over the last second and renewed five times a second:
+// small and answered without waiting for the channel loop, so the OBS dock can ask for it often.
+func (s *Server) rates(w http.ResponseWriter, r *http.Request, e ChannelEntry, _ principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, e.Channel.LiveRates())
+}
+
 // startRequest must confirm the requested mode explicitly so a stray or
 // replayed request cannot silently pick a different destination class.
 type startRequest struct {

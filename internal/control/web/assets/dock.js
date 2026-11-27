@@ -101,8 +101,12 @@
       $('lObs').classList.toggle('on', obs === 'ok');
       $('lOut').classList.toggle('on', st.output === 'live');
     }
-    setText('nIn', (st && st.inputConnected ? LSR.fmtBps(st.inputBitrateBps).v : '0') + ' Mbps');
-    setText('nOut', (live ? LSR.fmtBps(st.outputBitrateBps).v : '0') + ' Mbps');
+    // The numbers and the chart move five times a second from /rates; this only fills them in
+    // until those have started (or if they stop).
+    if (Date.now() - ratesAt > 2000) {
+      setText('nIn', (st && st.inputConnected ? LSR.fmtBps(st.inputBitrateBps).v : '0') + ' Mbps');
+      setText('nOut', (live ? LSR.fmtBps(st.outputBitrateBps).v : '0') + ' Mbps');
+    }
     setText('nFps', st && st.inputConnected && st.inputFps ? st.inputFps.toFixed(1) : '-');
 
     // Time left before the broadcast ends while OBS is away.
@@ -126,9 +130,20 @@
     $('dAlert').textContent = msg;
   }
 
-  // The last minute of bitrate (input purple, output blue), drawn small. It is asked for every
-  // few seconds, not every second, and redrawn when the dock is resized.
+  // The last minute of bitrate (input purple, output blue), drawn small. The relay renews the
+  // rates five times a second (a one second average, so a keyframe does not make it jump) and the
+  // dock asks for them that often: a few bytes each, and a small chart redrawn five times a second,
+  // which costs OBS next to nothing. It is also redrawn when the dock is resized.
+  const RATE_MS = 200;      // five times a second
+  const RING = 300;         // a minute of them
   let hist = null;
+  let ratesAt = 0;          // when the last rates arrived
+  const ringIn = [], ringOut = [];
+  const pushRates = (inn, out) => {
+    ringIn.push(inn); ringOut.push(out);
+    if (ringIn.length > RING) { ringIn.shift(); ringOut.shift(); }
+    hist = { inBps: ringIn, outBps: ringOut };
+  };
   function curve(g, pts) {
     g.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) {
@@ -170,10 +185,36 @@
     line(inn, '#a970ff', true);
     line(out, '#6cc4f5', false);
   }
+  // The chart starts from the last minute the relay kept (one value a second, spread over the five
+  // a second the live values come in), then follows the live rates.
   async function loadHistory() {
     if (!S.channel) return;
     const r = await api('GET', path('/history?seconds=60'));
-    if (r.ok) { hist = r.data; drawSpark(); }
+    if (!r.ok) return;
+    ringIn.length = 0; ringOut.length = 0;
+    const a = r.data.inBps || [], b = r.data.outBps || [];
+    const per = Math.max(1, Math.round((r.data.intervalSeconds || 1) * 1000 / RATE_MS));
+    for (let i = 0; i < Math.max(a.length, b.length); i++) for (let k = 0; k < per; k++) pushRates(a[i] || 0, b[i] || 0);
+    drawSpark();
+  }
+  let ratesBusy = false;
+  async function pollRates() {
+    if (ratesBusy || !S.channel || !LSR.current || $('dMain').hidden || document.hidden) return;
+    ratesBusy = true;
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 1500);
+      const resp = await fetch(path('/rates'), { headers: { Authorization: 'Bearer ' + LSR.current }, cache: 'no-store', signal: ctl.signal });
+      clearTimeout(timer);
+      if (!resp.ok) return;
+      const r = await resp.json();
+      ratesAt = Date.now();
+      pushRates(r.inBps || 0, r.outBps || 0);
+      const st = S.status, live = st && st.output !== 'idle';
+      setText('nIn', (st && st.inputConnected ? LSR.fmtBps(r.inBps).v : '0') + ' Mbps');
+      setText('nOut', (live ? LSR.fmtBps(r.outBps).v : '0') + ' Mbps');
+      drawSpark();
+    } catch { /* the next one tries again */ } finally { ratesBusy = false; }
   }
   window.addEventListener('resize', drawSpark);
 
@@ -214,7 +255,8 @@
 
   (async () => {
     LSR.every(() => (LSR.current && !$('dMain').hidden ? poll() : null), 1000);
-    LSR.every(() => (LSR.current && !$('dMain').hidden ? loadHistory() : null), 3000);
+    setInterval(pollRates, RATE_MS);
+    LSR.every(() => (LSR.current && !$('dMain').hidden && !ringIn.length ? loadHistory() : null), 3000);
     // A dock link carries its token in the fragment (never sent to a server).
     const frag = new URLSearchParams(location.hash.slice(1));
     const fromLink = frag.get('t');

@@ -378,6 +378,14 @@ type Channel struct {
 	rateAt            time.Time
 	rateInBase        uint64
 	rateOutBase       uint64
+	// liveAt and the rest give the page a bitrate that moves several times a second: every 200 ms
+	// the rate of that stretch is taken, and what is shown is the average of the last five (one
+	// second), so it is steady (a keyframe does not make it jump) but changes five times a second.
+	liveAt                  time.Time
+	liveInBase, liveOutBase uint64
+	liveIn, liveOut         [liveWindow]float64
+	liveN                   int
+	live                    atomic.Pointer[LiveRates]
 }
 
 // NewChannel creates and starts a channel loop.
@@ -732,6 +740,10 @@ func (c *Channel) onIngest(m ingestMsg, now time.Time) {
 	c.lastSeq = p.Seq
 }
 
+// ingestFrameDuration is the time between the input's pictures, in ms, from the recent
+// timestamps. They are whole milliseconds, so 60 fps arrives as gaps of 16 and 17 (two thirds of
+// them 17): the average of the gaps is the true 16.67 ms. A gap far from the usual one (a
+// stall, a dropped picture) is left out so it does not move the average.
 func (c *Channel) ingestFrameDuration() float64 {
 	d := c.ing.videoDTS
 	if len(d) < 3 {
@@ -741,17 +753,20 @@ func (c *Channel) ingestFrameDuration() float64 {
 	for i := 1; i < len(d); i++ {
 		deltas = append(deltas, float64(d[i]-d[i-1]))
 	}
-	slices.Sort(deltas)
-	// Mean over the central half: robust to jitter, exact for 16/17 ms patterns.
-	lo, hi := len(deltas)/4, len(deltas)*3/4
-	if hi <= lo {
-		return deltas[len(deltas)/2]
+	sorted := slices.Clone(deltas)
+	slices.Sort(sorted)
+	median := sorted[len(sorted)/2]
+	sum, n := 0.0, 0
+	for _, v := range deltas {
+		if v >= median/2 && v <= median*1.5 {
+			sum += v
+			n++
+		}
 	}
-	sum := 0.0
-	for _, v := range deltas[lo:hi] {
-		sum += v
+	if n == 0 {
+		return median
 	}
-	return sum / float64(hi-lo)
+	return sum / float64(n)
 }
 
 func (c *Channel) ingestUsable() bool {
@@ -1030,7 +1045,50 @@ func (c *Channel) maybeAutoStart(now time.Time) {
 	}()
 }
 
+// LiveRates is the bitrate in and out, in bits per second, averaged over the last second and
+// renewed five times a second.
+type LiveRates struct {
+	In  float64 `json:"inBps"`
+	Out float64 `json:"outBps"`
+}
+
+const (
+	liveStep   = 200 * time.Millisecond
+	liveWindow = 5
+)
+
+// LiveRates returns the latest rates. It does not wait for the channel loop.
+func (c *Channel) LiveRates() LiveRates {
+	if r := c.live.Load(); r != nil {
+		return *r
+	}
+	return LiveRates{}
+}
+
+func (c *Channel) updateLiveRates(now time.Time) {
+	if c.liveAt.IsZero() {
+		c.liveAt, c.liveInBase, c.liveOutBase = now, c.stats.InBytes, c.stats.OutBytes
+		return
+	}
+	el := now.Sub(c.liveAt)
+	if el < liveStep {
+		return
+	}
+	c.liveIn[c.liveN%liveWindow] = float64(c.stats.InBytes-c.liveInBase) * 8 / el.Seconds()
+	c.liveOut[c.liveN%liveWindow] = float64(c.stats.OutBytes-c.liveOutBase) * 8 / el.Seconds()
+	c.liveN++
+	n := min(c.liveN, liveWindow)
+	var in, out float64
+	for i := 0; i < n; i++ {
+		in += c.liveIn[i]
+		out += c.liveOut[i]
+	}
+	c.live.Store(&LiveRates{In: in / float64(n), Out: out / float64(n)})
+	c.liveAt, c.liveInBase, c.liveOutBase = now, c.stats.InBytes, c.stats.OutBytes
+}
+
 func (c *Channel) updateRates(now time.Time) {
+	c.updateLiveRates(now)
 	if c.rateAt.IsZero() {
 		c.rateAt = now
 		return

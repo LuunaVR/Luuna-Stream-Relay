@@ -217,6 +217,7 @@ func (s *Server) registerAPI() {
 	s.handle("GET", "/api/v1/channels", s.secured(scopeRead, s.listChannels))
 	s.handle("GET", "/api/v1/channels/{id}", s.onChannel(scopeRead, s.getChannel))
 	s.handle("GET", "/api/v1/channels/{id}/status", s.onChannel(scopeRead, s.status))
+	s.handle("GET", "/api/v1/channels/{id}/rates", s.onChannel(scopeRead, s.rates))
 	s.handle("GET", "/api/v1/channels/{id}/history", s.onChannel(scopeRead, s.history))
 	s.handle("GET", "/api/v1/channels/{id}/preview", s.onChannel(scopeRead, s.preview))
 	s.handle("POST", "/api/v1/channels/{id}/output", s.onChannel(scopeControl, s.startOutput))

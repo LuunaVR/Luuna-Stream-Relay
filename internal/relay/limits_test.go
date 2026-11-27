@@ -238,3 +238,56 @@ func TestABurstThatCameInWithTheInputTwoSecondsEarlierIsOBSsToo(t *testing.T) {
 		t.Fatalf("events: %+v", c.events)
 	}
 }
+
+// 60 fps arrives with whole millisecond timestamps (gaps of 16 and 17, two thirds of them 17); the
+// frame rate read from them is 60, not the 59.4 an average of the middle of the sorted gaps gave.
+func TestTheFrameRateIsReadExactlyFromWholeMillisecondTimestamps(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		fps  float64
+		want float64
+	}{{60, 60}, {30, 30}, {24, 24}, {59.94, 59.94}, {144, 144}} {
+		ch := &Channel{}
+		for i := 0; i < 121; i++ {
+			ch.ing.videoDTS = append(ch.ing.videoDTS, int64(float64(i)*1000/c.fps+0.5))
+		}
+		got := 1000 / ch.ingestFrameDuration()
+		if got < c.want*0.998 || got > c.want*1.002 {
+			t.Errorf("%v fps read as %.2f", c.fps, got)
+		}
+	}
+	// A stall or a dropped picture does not move it.
+	ch := &Channel{}
+	for i := 0; i < 121; i++ {
+		ts := int64(float64(i)*1000/60 + 0.5)
+		if i > 40 {
+			ts += 250 // a stall of a quarter of a second
+		}
+		ch.ing.videoDTS = append(ch.ing.videoDTS, ts)
+	}
+	if got := 1000 / ch.ingestFrameDuration(); got < 59.8 || got > 60.2 {
+		t.Errorf("with a stall: %.2f", got)
+	}
+}
+
+// The bitrate for the dock is renewed several times a second, not once a second.
+func TestTheLiveBitrateMovesWithinAFractionOfASecond(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, Config{})
+	f := startFeeder(t, h.ch, testOptions(1, 1), h.log)
+	defer f.disconnect()
+	if r := h.ch.LiveRates(); r.In != 0 || r.Out != 0 {
+		t.Fatalf("rates before any input: %+v", r)
+	}
+	deadline := time.Now().Add(900 * time.Millisecond)
+	var seen []float64
+	for time.Now().Before(deadline) {
+		if r := h.ch.LiveRates(); r.In > 0 && (len(seen) == 0 || seen[len(seen)-1] != r.In) {
+			seen = append(seen, r.In)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(seen) < 3 {
+		t.Fatalf("the rate changed %d times in 0.9 s: %v", len(seen), seen)
+	}
+}

@@ -2119,6 +2119,86 @@
         "x-scope": "read"
       }
     },
+    "/api/v1/channels/{id}/rates": {
+      "get": {
+        "summary": "Bitrate now",
+        "tags": [
+          "Channels"
+        ],
+        "responses": {
+          "401": {
+            "description": "Not signed in (code `unauthorized`). Carries a `WWW-Authenticate: Bearer` challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential is valid but its scope does not allow this (code `forbidden`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed sign-ins from this address (code `rate_limited`); see `Retry-After`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown channel, or one this credential cannot reach (code `not_found`).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The bitrate in and out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "inBps": {
+                      "type": "number"
+                    },
+                    "outBps": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "The bitrate from OBS and to the destination in bits per second, the average of the last second, renewed five times a second. A few bytes, answered without waiting for the channel, so the OBS dock asks for it five times a second for its chart. Not cached.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/channelId"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
     "/api/v1/channels/{id}/history": {
       "get": {
         "summary": "Bitrate history",

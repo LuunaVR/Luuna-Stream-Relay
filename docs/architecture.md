@@ -427,6 +427,11 @@ Code: `internal/relay/limits.go`, `internal/relay/preview.go`, `internal/preview
   plays it unmuted with a Sound On / Off button; a browser that refuses starts muted.
   Known limit: picture and sound are each timed by the order they arrive (a reader so
   slow that frames are skipped to the next keyframe can drift them by the skipped time).
+- **Live bitrate for the dock.** The per-second rates above feed the limits and the history. For
+  the OBS dock the channel loop also takes the rate of every 200 ms and keeps the average of
+  the last five (one second) in an atomic (`Channel.LiveRates`), so `GET /channels/{id}/rates`
+  (about 40 bytes, not cached, no wait for the loop) can be asked five times a second; the dock
+  does that while it is visible and redraws its small chart at that pace.
 - **Kept 480p copy of the fallback.** Watching the fallback does not convert it while the
   viewer waits: when a clip is prepared or recorded the relay's `ClipReady` hook makes the
   480p copy once (`preview.BuildClipPreview`: the whole clip through FFmpeg, as fast as it goes,
