@@ -8,33 +8,7 @@ itself is documented in [openapi.json](openapi.json).
 
 ## Overview
 
-```mermaid
-flowchart LR
-    OBS["OBS (Twitch service, Enhanced Broadcasting)"]
-    subgraph Relay["Relay"]
-        ING["RTMP ingest"]
-        CH["Channel engine"]
-        FB[("Fallback clip")]
-        PUB["Outgoing publisher"]
-        API["Control API and pages"]
-        GEN["Fallback generator and preview (FFmpeg)"]
-    end
-    TW["Twitch ingest"]
-    TCFG["Twitch configuration service"]
-    BR["Browser: dashboard and OBS dock"]
-
-    OBS -->|"E-RTMP multitrack, relay key"| ING
-    ING --> CH
-    FB --> CH
-    CH --> PUB
-    PUB -->|"one E-RTMP session"| TW
-    OBS -.->|"configuration request"| TCFG
-    PUB -.->|"configuration request"| TCFG
-    BR -->|"HTTPS and bearer token"| API
-    API --> CH
-    GEN --> FB
-    CH --> GEN
-```
+![Diagram of the relay components: ingest, channel engine, fallback clip, outgoing publisher, control API and the fallback generator](assets/diagrams/architecture-overview.png)
 
 Each streamer has one channel. A channel owns one input connection from OBS, one
 outgoing session to Twitch and one fallback clip. The relay never changes the
@@ -99,16 +73,7 @@ or has sent no video, in which case it replaces the first.
 
 Exactly one source feeds the outgoing session at a time: `input`, `fallback` or `none`.
 
-```mermaid
-stateDiagram-v2
-    [*] --> none: session connected
-    none --> input: usable input and an aligned keyframe
-    none --> fallback: no usable input after the keyframe wait
-    input --> fallback: stall, lag, frame loss, input problem, disconnect or manual fallback
-    input --> none: no compatible fallback clip
-    fallback --> input: input stable, aligned keyframe due
-    input --> [*]: OBS stopped on purpose, buffer drained
-```
+![State diagram of the channel source: none, input and fallback](assets/diagrams/source-states.png)
 
 **Input segment.** It starts at the oldest keyframe that is aligned on every video
 track and still fits the latency budget. Choosing the oldest is deliberate: always
@@ -185,19 +150,7 @@ byte-identical frames.
 
 ## Outgoing session lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> idle
-    idle --> connecting: Start
-    connecting --> live: connected
-    connecting --> idle: first connection fails
-    live --> reconnecting: connection lost
-    reconnecting --> live: reconnected
-    reconnecting --> idle: more than 10 failed attempts
-    live --> idle: stopped, OBS stopped, outage limit
-    connecting --> idle: stopped
-    reconnecting --> idle: stopped
-```
+![State diagram of the outgoing session: idle, connecting, live and reconnecting](assets/diagrams/output-states.png)
 
 A session starts only through a start request: from the dashboard, from the dock, or
 automatically when OBS starts streaming and Start With OBS is on. Starting checks the
@@ -252,17 +205,7 @@ discarded if OBS disconnects, stalls or lags meanwhile. It never touches the ses
 
 Code: `internal/fallbackgen`, `internal/clipgen`, `internal/relay/generate.go`.
 
-```mermaid
-flowchart LR
-    OBS["OBS messages"] --> OBSV["Observer"]
-    OBSV -->|"headers, two keyframes, one P frame"| REF[("Reference: reference.bin")]
-    UP["Upload or black"] --> GEN["Generator"]
-    REF --> GEN
-    GEN --> CHK["Decode self-check"]
-    CHK --> LOAD["Clip loader and layout check"]
-    LOAD --> CLIP[("fallback.flv")]
-    GEN --> CACHE[("prepared-kind.flv")]
-```
+![Flow of how a fallback clip is made from OBS messages and an upload](assets/diagrams/fallback-build.png)
 
 **Learning.** An observer sees every message of a connection. After the sequence
 headers, two keyframes and a non-key frame (under 5 s at a 2 s keyframe interval) it
@@ -326,16 +269,7 @@ limited), with the credential in the `Authorization` header only.
 
 ## Preview pipeline
 
-```mermaid
-flowchart LR
-    A["Outgoing video (stream running)"] --> F["Preview feed"]
-    B["OBS input (no stream)"] --> F
-    C["Fallback clip (no OBS)"] --> F
-    F -->|"bounded queue, 256 frames"| X["FFmpeg: 480p30 H.264, fragmented MP4"]
-    AU["First audio track, AAC-LC"] -->|"ADTS over a loopback port"| X
-    X --> H["GET preview"]
-    H --> P["Browser media source"]
-```
+![Flow of the 480p preview from the relay feed through FFmpeg to the browser](assets/diagrams/preview-pipeline.png)
 
 A feed attaches to the first source that exists: the outgoing video while a stream
 runs, then what OBS sends, then the fallback clip. `?source=fallback` previews the clip
@@ -411,28 +345,7 @@ Server. OBS still asks Twitch for its Enhanced Broadcasting configuration, so th
 negotiation stays between OBS and Twitch, and it publishes to the relay with what Twitch
 issued.
 
-```mermaid
-sequenceDiagram
-    participant O as OBS
-    participant R as Relay
-    participant T as Twitch configuration service
-    participant I as Twitch ingest
-
-    O->>T: GetClientConfiguration
-    T-->>O: encoders, audio, endpoints, credential, config id
-    O->>R: publish app/relay key, name is credential with clientConfigId
-    R->>R: find the channel from the relay key
-    alt address not approved
-        R-->>O: refused, request recorded
-        Note over R: streamer approves on the dashboard or dock
-        O->>R: publish again
-    end
-    R->>T: GetClientConfiguration with the stream key
-    T-->>R: ingest endpoint
-    R->>I: publish with the credential and clientConfigId
-    O->>R: E-RTMP media
-    R->>I: same media, timestamps rebased
-```
+![Sequence diagram of OBS asking Twitch for its configuration and connecting through the relay](assets/diagrams/obs-config-sequence.png)
 
 The ingest finds the channel from the stream name when that is a relay key, or else
 from the second part of the application name (`app/<key>`). In the second case the
@@ -534,13 +447,7 @@ but streaming refuses to start until Twitch is connected again.
 
 ## Deployment shape
 
-```mermaid
-flowchart LR
-    OBS["OBS"] -->|"rtmps, ingest port"| R["Relay"]
-    BR["Browser"] -->|"https, web port"| C["Caddy"]
-    C -->|"http, fixed address"| R
-    R -->|"E-RTMP"| TW["Twitch"]
-```
+![Diagram of OBS, the browser, Caddy and the relay on the server](assets/diagrams/deployment-shape.png)
 
 The production stack is the relay behind Caddy. Caddy obtains a wildcard certificate
 through a DNS challenge, serves only the exact host name and proxies the dashboard and API

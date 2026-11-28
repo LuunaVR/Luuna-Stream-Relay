@@ -46,20 +46,7 @@ The relay key sits in the address that OBS shows in its settings window and writ
 - Click **Approve**. Then click **Start Streaming** in OBS again.
 - An approved address stays approved for 30 days after its last use. Each use renews it.
 
-```mermaid
-sequenceDiagram
-    participant O as OBS
-    participant R as Relay
-    participant D as Dashboard
-    participant T as Twitch
-    O->>R: Start Streaming with the relay key
-    R-->>O: Refused, the address is new
-    R->>D: Address shown as a request
-    D->>R: Approve
-    O->>R: Start Streaming again
-    R-->>O: Accepted
-    R->>T: Broadcast starts
-```
+![Sequence diagram of the first OBS connection and the address approval](assets/diagrams/first-connection.png)
 
 The last step happens by itself when **Start With OBS** is on, which is the default. Otherwise press **Start Stream** on the dashboard. See [Dashboard And Dock](dashboard.md).
 

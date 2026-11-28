@@ -1,0 +1,5 @@
+flowchart LR
+    OBS["OBS"] -->|"rtmps, ingest port"| R["Relay"]
+    BR["Browser"] -->|"https, web port"| C["Caddy"]
+    C -->|"http, fixed address"| R
+    R -->|"E-RTMP"| TW["Twitch"]

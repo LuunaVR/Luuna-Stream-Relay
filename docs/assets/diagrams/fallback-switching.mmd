@@ -1,0 +1,12 @@
+stateDiagram-v2
+    direction LR
+    state "OBS input" as Input
+    state "Fallback" as Fallback
+    state "Broadcast ended" as Ended
+    [*] --> Input : broadcast starts
+    Input --> Fallback : disconnect, stall, falling behind or frame loss at the limit
+    Input --> Fallback : Force Fallback on
+    Fallback --> Input : OBS stable, holds over, keyframe arrived
+    Fallback --> Ended : Max Fallback Time reached
+    Input --> Ended : Stop Streaming in OBS or Stop Stream
+    Fallback --> Ended : Stop Stream

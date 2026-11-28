@@ -144,3 +144,15 @@ in [deployment.md](deployment.md).
 | `scripts/real-splice-test.sh`, `scripts/inspector-test.sh`, `scripts/panic-stop.ps1` | Real-encoder rigs. See [testing.md](testing.md). |
 | `scripts/install-hooks.sh`, `scripts/privacy-scan.sh`, `scripts/commit-message-check.sh` | Git hooks and checks. See [workflows.md](workflows.md). |
 | `scripts/cleanup.sh`, `scripts/cleanup.ps1` | Removes what the tooling created. See [external-files-and-cleanup.md](external-files-and-cleanup.md). |
+
+## Diagrams
+
+The diagrams in the README and the docs are PNG images in `docs/assets/diagrams/`, each with its
+Mermaid source next to it (`name.mmd`). To change one, edit the `.mmd` file and render it again, for
+example with the Mermaid command line tool:
+
+```sh
+npx -p @mermaid-js/mermaid-cli mmdc -i docs/assets/diagrams/name.mmd -o docs/assets/diagrams/name.png -s 2 -b white
+```
+
+Check that the new image carries no metadata before committing it.

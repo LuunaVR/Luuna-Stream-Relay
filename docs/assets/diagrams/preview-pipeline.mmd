@@ -1,0 +1,8 @@
+flowchart LR
+    A["Outgoing video (stream running)"] --> F["Preview feed"]
+    B["OBS input (no stream)"] --> F
+    C["Fallback clip (no OBS)"] --> F
+    F -->|"bounded queue, 256 frames"| X["FFmpeg: 480p30 H.264, fragmented MP4"]
+    AU["First audio track, AAC-LC"] -->|"ADTS over a loopback port"| X
+    X --> H["GET preview"]
+    H --> P["Browser media source"]

@@ -9,17 +9,7 @@ setup in OBS is in [obs-setup.md](obs-setup.md).
 Statements about OBS come from its source code, statements about IVS from Amazon's
 documentation, and the measured values from recordings of real OBS output.
 
-```mermaid
-sequenceDiagram
-    participant O as OBS
-    participant C as Twitch configuration service
-    participant I as Twitch ingest
-
-    O->>C: POST GetClientConfiguration
-    C-->>O: encoders, audio, ingest endpoints, config id
-    O->>I: E-RTMP publish, key with clientConfigId
-    O->>I: multitrack video and audio
-```
+![Sequence diagram of the Enhanced Broadcasting configuration request and the publish](assets/diagrams/eb-configuration.png)
 
 ## Configuration request
 
@@ -126,14 +116,7 @@ Measured from recordings of OBS with this configuration:
 The relay can replace the input with a fallback clip inside the same outgoing session
 because it never changes the decoder configuration that the session started with.
 
-```mermaid
-flowchart TD
-    S["Candidate source: fallback clip or reconnected OBS"] --> Q{"Same tracks, codecs and decoder configuration bytes?"}
-    Q -->|"no"| R["Stay on the current source and report incompatible"]
-    Q -->|"yes"| K["Wait for a closed-GOP keyframe aligned on all video tracks"]
-    K --> T["Rebase timestamps so decode time keeps increasing"]
-    T --> W["Switch"]
-```
+![Flow of the rule that decides whether a source can be spliced in without a re-encode](assets/diagrams/seamless-splice.png)
 
 The rules:
 

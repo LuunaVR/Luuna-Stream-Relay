@@ -115,19 +115,7 @@ The relay switches to the fallback when OBS:
 
 It returns to OBS when OBS has been stable and a keyframe arrives. A deliberate **Stop Streaming** in OBS ends the broadcast instead (see [OBS Setup](obs-setup.md#what-happens-when-obs-stops)).
 
-```mermaid
-stateDiagram-v2
-    state "OBS input" as Input
-    state "Fallback" as Fallback
-    state "Broadcast ended" as Ended
-    [*] --> Input : broadcast starts
-    Input --> Fallback : disconnect, stall, falling behind or frame loss at the limit
-    Input --> Fallback : Force Fallback on
-    Fallback --> Input : OBS stable, holds over, keyframe arrived
-    Fallback --> Ended : Max Fallback Time reached
-    Input --> Ended : Stop Streaming in OBS or Stop Stream
-    Fallback --> Ended : Stop Stream
-```
+![State diagram of when the relay switches between the OBS input and the fallback](assets/diagrams/fallback-switching.png)
 
 The switch back to OBS waits for all of these:
 

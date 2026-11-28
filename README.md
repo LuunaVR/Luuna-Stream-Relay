@@ -2,17 +2,7 @@
 
 A private, self-hosted relay between OBS and Twitch. It passes OBS's encoded video through without re-encoding, and keeps the same Twitch broadcast running on a fallback picture or video when OBS or the home internet connection drops.
 
-```mermaid
-flowchart LR
-    OBS["OBS<br/>(home)"] -->|"Enhanced RTMP"| Relay
-    subgraph VPS["Your server"]
-        Relay["Luuna Stream Relay"]
-        Fallback[("Fallback clip")]
-        Relay --- Fallback
-    end
-    Relay -->|"one outgoing session"| Twitch["Twitch"]
-    Streamer["Streamer"] -.->|"dashboard and OBS dock"| Relay
-```
+![Diagram: OBS sends to the relay on your server, which sends one session to Twitch; the streamer controls it from the dashboard and OBS dock](docs/assets/diagrams/overview.png)
 
 ![The dashboard while OBS drops out: the relay switches to the fallback and the stream carries on, then returns to OBS](docs/assets/fallback-switch.gif)
 

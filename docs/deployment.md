@@ -4,17 +4,7 @@ This guide sets up the relay on a small VPS. The stack is the relay and Caddy in
 dashboard over HTTPS with a wildcard certificate, and the relay accepts OBS over rtmps using the same
 certificate. Ports 80 and 443 are never opened; the dashboard port and the ingest port are ones you choose.
 
-```mermaid
-flowchart LR
-  OBS["OBS at home"] -->|"rtmps, your ingest port"| Relay
-  Browser["Browser or OBS dock"] -->|"https, your web port"| Caddy
-  subgraph VPS["Your VPS, Docker network 198.51.100.0/24"]
-    Caddy["Caddy<br/>198.51.100.11, port 8443"] -->|"http, port 8080"| Relay["Relay<br/>198.51.100.10, ports 1936 and 8080"]
-    Caddy -.->|"certificate files, volume caddy-data"| Relay
-  end
-  Caddy -.->|"DNS challenge"| DNS["Porkbun DNS API"]
-  Relay -->|"rtmps"| Twitch["Twitch"]
-```
+![Diagram of the production stack: Caddy, the relay, the DNS challenge and the ports](assets/diagrams/production-stack.png)
 
 The server, the domain and the accounts are yours; the project does not provide or create any of them.
 

@@ -1,0 +1,9 @@
+flowchart LR
+    OBS["OBS messages"] --> OBSV["Observer"]
+    OBSV -->|"headers, two keyframes, one P frame"| REF[("Reference: reference.bin")]
+    UP["Upload or black"] --> GEN["Generator"]
+    REF --> GEN
+    GEN --> CHK["Decode self-check"]
+    CHK --> LOAD["Clip loader and layout check"]
+    LOAD --> CLIP[("fallback.flv")]
+    GEN --> CACHE[("prepared-kind.flv")]

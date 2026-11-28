@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant O as OBS
+    participant C as Twitch configuration service
+    participant I as Twitch ingest
+
+    O->>C: POST GetClientConfiguration
+    C-->>O: encoders, audio, ingest endpoints, config id
+    O->>I: E-RTMP publish, key with clientConfigId
+    O->>I: multitrack video and audio

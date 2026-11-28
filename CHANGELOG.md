@@ -11,6 +11,8 @@ they share commits with 0.2.0 and 0.2.3.
 
 ### Updated
 
+- The diagrams in the README and the docs are now images instead of Mermaid blocks, so they look
+  the same everywhere, including the GitHub mobile app. Their Mermaid sources are kept next to them.
 - Releases start as drafts. The Publish Release workflow builds the binaries and creates a draft
   release with notes taken from this changelog. Nothing is public until you publish the draft, and
   publishing it starts the build and push of the container image. Entries use the sections Added,
