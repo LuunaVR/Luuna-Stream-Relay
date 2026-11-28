@@ -147,12 +147,11 @@ in [deployment.md](deployment.md).
 
 ## Diagrams
 
-The diagrams in the README and the docs are PNG images in `docs/assets/diagrams/`, each with its
-Mermaid source next to it (`name.mmd`). To change one, edit the `.mmd` file and render it again, for
-example with the Mermaid command line tool:
-
-```sh
-npx -p @mermaid-js/mermaid-cli mmdc -i docs/assets/diagrams/name.mmd -o docs/assets/diagrams/name.png -s 2 -b white
-```
-
-Check that the new image carries no metadata before committing it.
+The diagrams in the README and the docs are transparent PNG images in `docs/assets/diagrams/`, one
+for light pages (`name-light.png`) and one for dark pages (`name-dark.png`), shown with a
+`<picture>` tag so GitHub picks the one that fits the viewer's theme. Each has its Mermaid source
+next to it (`name.mmd`). To change one, edit the `.mmd` file and render both images again with the
+Mermaid library, using a base theme with the project's purple palette (light: `#f4f0ff` boxes, dark:
+`#221d3a` boxes, both with a `#8b5cf6` border, rounded corners and no fill behind the text). Render
+at 2x with a transparent background, and check that the new images carry no metadata before
+committing them.

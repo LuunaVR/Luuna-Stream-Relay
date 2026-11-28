@@ -1,9 +1,0 @@
-stateDiagram-v2
-    direction LR
-    [*] --> none: session connected
-    none --> input: usable input and an aligned keyframe
-    none --> fallback: no usable input after the keyframe wait
-    input --> fallback: stall, lag, frame loss, input problem, disconnect or manual fallback
-    input --> none: no compatible fallback clip
-    fallback --> input: input stable, aligned keyframe due
-    input --> [*]: OBS stopped on purpose, buffer drained

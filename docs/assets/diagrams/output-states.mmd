@@ -1,12 +1,14 @@
 stateDiagram-v2
     direction LR
-    [*] --> idle
-    idle --> connecting: Start
-    connecting --> live: connected
-    connecting --> idle: first connection fails
-    live --> reconnecting: connection lost
-    reconnecting --> live: reconnected
-    reconnecting --> idle: more than 10 failed attempts
-    live --> idle: stopped, OBS stopped, outage limit
-    connecting --> idle: stopped
-    reconnecting --> idle: stopped
+    state "Idle" as Idle
+    state "Connecting" as Connecting
+    state "Live" as Live
+    state "Reconnecting" as Reconnecting
+    [*] --> Idle
+    Idle --> Connecting: Start
+    Connecting --> Live: Connected
+    Connecting --> Idle: Failed
+    Live --> Reconnecting: Lost
+    Reconnecting --> Live: Back
+    Reconnecting --> Idle: Gave Up
+    Live --> Idle: Stopped

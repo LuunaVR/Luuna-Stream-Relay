@@ -2,7 +2,10 @@
 
 A private, self-hosted relay between OBS and Twitch. It passes OBS's encoded video through without re-encoding, and keeps the same Twitch broadcast running on a fallback picture or video when OBS or the home internet connection drops.
 
-![Diagram: OBS sends to the relay on your server, which sends one session to Twitch; the streamer controls it from the dashboard and OBS dock](docs/assets/diagrams/overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/overview-dark.png">
+  <img alt="Diagram: OBS sends video to the Luuna Stream Relay on your server, which sends one stream to Twitch; the dashboard controls the relay" src="docs/assets/diagrams/overview-light.png">
+</picture>
 
 ![The dashboard while OBS drops out: the relay switches to the fallback and the stream carries on, then returns to OBS](docs/assets/fallback-switch.gif)
 
@@ -18,6 +21,12 @@ A private, self-hosted relay between OBS and Twitch. It passes OBS's encoded vid
 - **Several streamers.** Each person signs in with Twitch and gets their own channel, relay key and approved addresses. Admins see usage, logs and every channel.
 - **Keys stay safe.** OBS only holds a relay key. The Twitch stream key is never stored: the relay keeps an encrypted Twitch login and fetches the key when a stream starts.
 - **Publishing is locked by default.** Streams go to Twitch as private bandwidth tests until the server is deliberately unlocked for real broadcasts.
+
+## Real example
+
+[![A real stream: click to watch the clip on Twitch, where the streamer unplugs the PC's network cable and the fallback video plays](docs/assets/real-stream-poster.jpg)](https://clips.twitch.tv/ObedientInquisitiveKangarooCclamChamp-qrfAhsl9KLTxQvAB)
+
+This is a real stream. The streamer unplugs the PC's network cable for a few seconds to show it. Viewers see the fallback video instead of a dead stream, and the live game comes straight back when the cable is plugged in again. [Watch the clip on Twitch.](https://clips.twitch.tv/ObedientInquisitiveKangarooCclamChamp-qrfAhsl9KLTxQvAB)
 
 ## Screenshots
 
@@ -40,6 +49,11 @@ These come from the local demo (`scripts/ui-demo.sh`) with a test stream and mad
 ![The OBS dock showing the stream state, bitrate and a Stop Stream button](docs/assets/dock.png)
 
 ## Quick start
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/setup-steps-dark.png">
+  <img alt="Diagram of the four setup steps: deploy the relay, connect Twitch, point OBS at it, pick a fallback and start" src="docs/assets/diagrams/setup-steps-light.png">
+</picture>
 
 1. [Deploy the relay](docs/deployment.md) on a small VPS. The relay does not re-encode, so it needs little CPU; preparing a fallback video is the heavy part.
 2. [Register a Twitch application and connect your account](docs/twitch-setup.md).

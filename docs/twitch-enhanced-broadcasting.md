@@ -9,7 +9,10 @@ setup in OBS is in [obs-setup.md](obs-setup.md).
 Statements about OBS come from its source code, statements about IVS from Amazon's
 documentation, and the measured values from recordings of real OBS output.
 
-![Sequence diagram of the Enhanced Broadcasting configuration request and the publish](assets/diagrams/eb-configuration.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/eb-configuration-dark.png">
+  <img alt="Sequence diagram: OBS asks Twitch for settings, receives them, and sends video" src="assets/diagrams/eb-configuration-light.png">
+</picture>
 
 ## Configuration request
 
@@ -115,8 +118,6 @@ Measured from recordings of OBS with this configuration:
 
 The relay can replace the input with a fallback clip inside the same outgoing session
 because it never changes the decoder configuration that the session started with.
-
-![Flow of the rule that decides whether a source can be spliced in without a re-encode](assets/diagrams/seamless-splice.png)
 
 The rules:
 

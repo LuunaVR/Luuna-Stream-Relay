@@ -1,0 +1,14 @@
+flowchart LR
+    subgraph PC["Your PC"]
+        OBS["OBS<br/>Relay Key"]
+    end
+    subgraph Server["Your Server"]
+        Relay["Relay<br/>Encrypted Twitch Login"]
+    end
+    subgraph Tw["Twitch"]
+        Key["Stream Key"]
+    end
+    OBS -->|"Relay Key"| Relay
+    Relay -->|"Asks at Start"| Key
+    Key -.->|"Never Stored"| Relay
+    class Relay core

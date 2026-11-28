@@ -9,10 +9,17 @@ they share commits with 0.2.0 and 0.2.3.
 
 ## [Unreleased]
 
+### Added
+
+- The README links a clip from a real stream: the internet cable is unplugged, the fallback video
+  plays for the viewers, and the live stream returns.
+
 ### Updated
 
-- The diagrams in the README and the docs are now images instead of Mermaid blocks, so they look
-  the same everywhere, including the GitHub mobile app. Their Mermaid sources are kept next to them.
+- The diagrams in the README and the docs are now short, transparent images instead of Mermaid
+  blocks, grouped by where each part runs (your PC, your server, Twitch). Each has a light and a
+  dark version, so they look right everywhere, including the GitHub mobile app. Their Mermaid
+  sources are kept next to them.
 - Releases start as drafts. The Publish Release workflow builds the binaries and creates a draft
   release with notes taken from this changelog. Nothing is public until you publish the draft, and
   publishing it starts the build and push of the container image. Entries use the sections Added,

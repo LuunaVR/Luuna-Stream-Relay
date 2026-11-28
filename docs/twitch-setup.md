@@ -23,6 +23,11 @@ A browser stays signed in for 72 hours by default (`twitch.session_hours`), with
 
 ## 2. What Is Stored
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/where-keys-live-dark.png">
+  <img alt="Diagram: OBS holds only a relay key, the relay holds an encrypted Twitch login, and the Twitch stream key is fetched at start and never stored" src="assets/diagrams/where-keys-live-light.png">
+</picture>
+
 | Stored | Not stored |
 |---|---|
 | Your Twitch user id, login name, display name and a link to your picture | Your Twitch stream key |

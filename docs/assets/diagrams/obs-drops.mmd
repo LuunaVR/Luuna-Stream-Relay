@@ -1,0 +1,10 @@
+stateDiagram-v2
+    direction LR
+    state "OBS Video" as Video
+    state "Fallback" as Fallback
+    state "Stream Ends" as Ended
+    [*] --> Video: Start
+    Video --> Fallback: OBS Drops
+    Fallback --> Video: OBS Returns
+    Fallback --> Ended: Time Limit
+    Video --> Ended: Stop

@@ -4,7 +4,10 @@ This guide sets up the relay on a small VPS. The stack is the relay and Caddy in
 dashboard over HTTPS with a wildcard certificate, and the relay accepts OBS over rtmps using the same
 certificate. Ports 80 and 443 are never opened; the dashboard port and the ingest port are ones you choose.
 
-![Diagram of the production stack: Caddy, the relay, the DNS challenge and the ports](assets/diagrams/production-stack.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/production-stack-dark.png">
+  <img alt="Diagram of the production setup: OBS and your browser reach Caddy and the relay on your server, which sends the stream to Twitch" src="assets/diagrams/production-stack-light.png">
+</picture>
 
 The server, the domain and the accounts are yours; the project does not provide or create any of them.
 
@@ -222,7 +225,7 @@ Run these in `/opt/luuna-stream-relay`.
 | Logs | `docker compose logs -f relay`. The Admin tab also shows recent log lines. |
 | Health | `https://x7k2m9qp4d.example.net:47213/readyz` answers `200` when every channel is responding. |
 | Restart after a config change | `docker compose restart relay`. The configuration is read at start. |
-| Stop a stream in an emergency | Stop Stream on the dashboard, or from the server: `curl -X DELETE -H "Authorization: Bearer $(cat config/secrets/admin.token)" http://198.51.100.10:8080/api/v1/channels/main/output`, or `docker compose stop relay`. |
+| Stop a stream in an emergency | Stop Stream on the dashboard, or from the server: `curl -X DELETE -H "Authorization: Bearer $(cat config/secrets/admin.token)" http://<relay-address>:8080/api/v1/channels/main/output` (the relay's address on the Docker network is set in `compose.prod.yaml`), or `docker compose stop relay`. |
 
 **Back up** the data volume and keep `config/` and `.env` somewhere safe. The volume holds saved fallback clips,
 learned encoder settings, encrypted Twitch logins, sessions, dock links, the approval list and usage records:

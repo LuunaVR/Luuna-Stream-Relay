@@ -1,12 +1,12 @@
 sequenceDiagram
-    participant O as OBS
-    participant R as Relay
-    participant D as Dashboard
+    participant O as OBS<br/>(Your PC)
+    participant D as Dashboard<br/>(Your PC)
+    participant R as Relay<br/>(Your Server)
     participant T as Twitch
-    O->>R: Start Streaming with the relay key
-    R-->>O: Refused, the address is new
-    R->>D: Address shown as a request
+    O->>R: Connect
+    R-->>O: Refused: New Address
+    R->>D: Show Request
     D->>R: Approve
-    O->>R: Start Streaming again
+    O->>R: Connect Again
     R-->>O: Accepted
-    R->>T: Broadcast starts
+    R->>T: Start Broadcast

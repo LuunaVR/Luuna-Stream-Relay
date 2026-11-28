@@ -1,0 +1,17 @@
+flowchart LR
+    subgraph You["You Pick One"]
+        B["Black Screen"]
+        I["Image"]
+        V["Video"]
+        R["Recording"]
+    end
+    S["OBS Settings"]
+    M["Fallback Maker"]
+    C[("Fallback Clip")]
+    B --> M
+    I --> M
+    V --> M
+    R --> M
+    S -.->|"Match"| M
+    M --> C
+    class M core

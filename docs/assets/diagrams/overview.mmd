@@ -1,9 +1,15 @@
 flowchart LR
-    OBS["OBS<br/>(home)"] -->|"Enhanced RTMP"| Relay
-    subgraph VPS["Your server"]
-        Relay["Luuna Stream Relay"]
-        Fallback[("Fallback clip")]
-        Relay --- Fallback
+    subgraph PC["Your PC"]
+        OBS["OBS"]
+        Dash["Dashboard or Dock"]
     end
-    Relay -->|"one outgoing session"| Twitch["Twitch"]
-    Streamer["Streamer"] -.->|"dashboard and OBS dock"| Relay
+    subgraph Server["Your Server"]
+        Relay["Luuna Stream Relay"]
+        FB[("Fallback")]
+    end
+    Twitch["Twitch"]
+    OBS -->|"Video"| Relay
+    Dash -.->|"Control"| Relay
+    FB --- Relay
+    Relay -->|"One Stream"| Twitch
+    class Relay core

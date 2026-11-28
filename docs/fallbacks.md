@@ -6,6 +6,11 @@ By default the relay refuses to start a broadcast without a compatible fallback 
 
 ## Choosing a Fallback
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/fallback-choices-dark.png">
+  <img alt="Diagram: you pick a black screen, image, video or recording, and the fallback maker turns it into a fallback clip that matches your OBS settings" src="assets/diagrams/fallback-choices-light.png">
+</picture>
+
 Open the **Fallback** tab. It offers three choices. Click one to look at it, then use **Make Active** to switch the fallback to it. **Active** marks the one in use.
 
 | Choice | What viewers see | Sound |
@@ -115,7 +120,10 @@ The relay switches to the fallback when OBS:
 
 It returns to OBS when OBS has been stable and a keyframe arrives. A deliberate **Stop Streaming** in OBS ends the broadcast instead (see [OBS Setup](obs-setup.md#what-happens-when-obs-stops)).
 
-![State diagram of when the relay switches between the OBS input and the fallback](assets/diagrams/fallback-switching.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/obs-drops-dark.png">
+  <img alt="State diagram: the stream plays OBS video, switches to the fallback when OBS drops, returns when OBS comes back, and ends on the time limit or Stop" src="assets/diagrams/obs-drops-light.png">
+</picture>
 
 The switch back to OBS waits for all of these:
 

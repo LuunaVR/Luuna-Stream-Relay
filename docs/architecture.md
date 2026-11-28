@@ -8,7 +8,10 @@ itself is documented in [openapi.json](openapi.json).
 
 ## Overview
 
-![Diagram of the relay components: ingest, channel engine, fallback clip, outgoing publisher, control API and the fallback generator](assets/diagrams/architecture-overview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/overview-dark.png">
+  <img alt="Diagram: OBS sends video to the Luuna Stream Relay on your server, which sends one stream to Twitch; the dashboard controls the relay" src="assets/diagrams/overview-light.png">
+</picture>
 
 Each streamer has one channel. A channel owns one input connection from OBS, one
 outgoing session to Twitch and one fallback clip. The relay never changes the
@@ -73,7 +76,10 @@ or has sent no video, in which case it replaces the first.
 
 Exactly one source feeds the outgoing session at a time: `input`, `fallback` or `none`.
 
-![State diagram of the channel source: none, input and fallback](assets/diagrams/source-states.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/obs-drops-dark.png">
+  <img alt="State diagram: the stream plays OBS video, switches to the fallback when OBS drops, returns when OBS comes back, and ends on the time limit or Stop" src="assets/diagrams/obs-drops-light.png">
+</picture>
 
 **Input segment.** It starts at the oldest keyframe that is aligned on every video
 track and still fits the latency budget. Choosing the oldest is deliberate: always
@@ -150,7 +156,10 @@ byte-identical frames.
 
 ## Outgoing session lifecycle
 
-![State diagram of the outgoing session: idle, connecting, live and reconnecting](assets/diagrams/output-states.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/output-states-dark.png">
+  <img alt="State diagram of the outgoing stream: idle, connecting, live and reconnecting" src="assets/diagrams/output-states-light.png">
+</picture>
 
 A session starts only through a start request: from the dashboard, from the dock, or
 automatically when OBS starts streaming and Start With OBS is on. Starting checks the
@@ -205,7 +214,10 @@ discarded if OBS disconnects, stalls or lags meanwhile. It never touches the ses
 
 Code: `internal/fallbackgen`, `internal/clipgen`, `internal/relay/generate.go`.
 
-![Flow of how a fallback clip is made from OBS messages and an upload](assets/diagrams/fallback-build.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/fallback-choices-dark.png">
+  <img alt="Diagram: you pick a black screen, image, video or recording, and the fallback maker turns it into a fallback clip that matches your OBS settings" src="assets/diagrams/fallback-choices-light.png">
+</picture>
 
 **Learning.** An observer sees every message of a connection. After the sequence
 headers, two keyframes and a non-key frame (under 5 s at a 2 s keyframe interval) it
@@ -268,8 +280,6 @@ can be downloaded as uploaded once every 10 minutes per channel (administrators 
 limited), with the credential in the `Authorization` header only.
 
 ## Preview pipeline
-
-![Flow of the 480p preview from the relay feed through FFmpeg to the browser](assets/diagrams/preview-pipeline.png)
 
 A feed attaches to the first source that exists: the outgoing video while a stream
 runs, then what OBS sends, then the fallback clip. `?source=fallback` previews the clip
@@ -345,7 +355,10 @@ Server. OBS still asks Twitch for its Enhanced Broadcasting configuration, so th
 negotiation stays between OBS and Twitch, and it publishes to the relay with what Twitch
 issued.
 
-![Sequence diagram of OBS asking Twitch for its configuration and connecting through the relay](assets/diagrams/obs-config-sequence.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/first-connection-dark.png">
+  <img alt="Sequence diagram: OBS connects, the relay refuses a new address, the dashboard approves it, and OBS connects again" src="assets/diagrams/first-connection-light.png">
+</picture>
 
 The ingest finds the channel from the stream name when that is a relay key, or else
 from the second part of the application name (`app/<key>`). In the second case the
@@ -447,7 +460,10 @@ but streaming refuses to start until Twitch is connected again.
 
 ## Deployment shape
 
-![Diagram of OBS, the browser, Caddy and the relay on the server](assets/diagrams/deployment-shape.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/production-stack-dark.png">
+  <img alt="Diagram of the production setup: OBS and your browser reach Caddy and the relay on your server, which sends the stream to Twitch" src="assets/diagrams/production-stack-light.png">
+</picture>
 
 The production stack is the relay behind Caddy. Caddy obtains a wildcard certificate
 through a DNS challenge, serves only the exact host name and proxies the dashboard and API

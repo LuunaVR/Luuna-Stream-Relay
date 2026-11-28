@@ -1,6 +1,0 @@
-flowchart TD
-    S["Candidate source: fallback clip or reconnected OBS"] --> Q{"Same tracks, codecs and decoder configuration bytes?"}
-    Q -->|"no"| R["Stay on the current source and report incompatible"]
-    Q -->|"yes"| K["Wait for a closed-GOP keyframe aligned on all video tracks"]
-    K --> T["Rebase timestamps so decode time keeps increasing"]
-    T --> W["Switch"]

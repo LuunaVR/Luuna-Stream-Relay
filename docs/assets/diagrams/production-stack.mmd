@@ -1,9 +1,18 @@
 flowchart LR
-  OBS["OBS at home"] -->|"rtmps, your ingest port"| Relay
-  Browser["Browser or OBS dock"] -->|"https, your web port"| Caddy
-  subgraph VPS["Your VPS, Docker network 198.51.100.0/24"]
-    Caddy["Caddy<br/>198.51.100.11, port 8443"] -->|"http, port 8080"| Relay["Relay<br/>198.51.100.10, ports 1936 and 8080"]
-    Caddy -.->|"certificate files, volume caddy-data"| Relay
-  end
-  Caddy -.->|"DNS challenge"| DNS["Porkbun DNS API"]
-  Relay -->|"rtmps"| Twitch["Twitch"]
+    subgraph PC["Your PC"]
+        OBS["OBS"]
+        Browser["Browser or Dock"]
+    end
+    subgraph Server["Your Server (Docker)"]
+        Caddy["Caddy"]
+        Relay["Relay"]
+    end
+    Twitch["Twitch"]
+    DNS["DNS Provider"]
+    OBS -->|"RTMPS"| Relay
+    Browser -->|"HTTPS"| Caddy
+    Caddy -->|"HTTP"| Relay
+    Caddy -.->|"Certificate"| Relay
+    Caddy -.->|"DNS Challenge"| DNS
+    Relay -->|"RTMPS"| Twitch
+    class Relay core
