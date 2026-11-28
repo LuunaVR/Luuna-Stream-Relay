@@ -97,6 +97,8 @@
     chip.className = 'chip' + (mi.cls ? ' ' + mi.cls : '');
     chip.textContent = mi.label;
     chip.setAttribute('data-tip', mi.tip);
+    // Only the exceptions are named: a Test Broadcast or a local test. A normal broadcast says nothing.
+    chip.hidden = A.mode() === 'public';
     // Shown only when there is a problem: no news is good news.
     $('relayChip').hidden = !S.unreachable;
     if (S.unreachable) { $('relayDot').className = 'dot bad'; setText('relayText', 'Offline'); }

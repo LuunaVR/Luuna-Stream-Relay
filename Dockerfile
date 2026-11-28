@@ -7,7 +7,7 @@
 # never while streaming. Base images are pinned by digest; update deliberately
 # and review (Dependabot proposes updates).
 
-ARG VERSION=0.2.13
+ARG VERSION=0.2.14
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 ARG VERSION
@@ -24,6 +24,7 @@ ARG VERSION
 LABEL org.opencontainers.image.title="Luuna Stream Relay" \
       org.opencontainers.image.description="Private, self-hosted Twitch relay with seamless failover" \
       org.opencontainers.image.source="https://github.com/LuunaVR/Luuna-Stream-Relay" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}"
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \

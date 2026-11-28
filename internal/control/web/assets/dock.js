@@ -6,11 +6,15 @@
   const { $, api, setText } = LSR;
   const KEY = 'lsr.dock';
   const MODES = {
-    public: { label: 'Public', cls: 'bad', dest: 'Twitch', tip: 'Public: Viewers see this stream and followers may be notified' },
-    'private-test': { label: 'Test', cls: 'warn', dest: 'Twitch', tip: 'Twitch bandwidth test, not a public broadcast' },
+    public: { label: 'Live', cls: 'bad', dest: 'Twitch', tip: 'Live: Viewers see this stream and followers may be notified' },
+    'private-test': { label: 'Test Broadcast', cls: 'warn', dest: 'Twitch', tip: 'Twitch bandwidth test, not a public broadcast' },
     local: { label: 'Local', cls: '', dest: 'Test Receiver', tip: 'Local test, nothing is sent to Twitch' },
   };
   const S = { channel: '', info: null, status: null, busy: false, unreachable: false };
+  // The channel's own details (its mode, whether Test Broadcast is on) change from the dashboard,
+  // so they are read again every few seconds and the dock follows without being reloaded.
+  const INFO_MS = 5000;
+  let infoAt = 0;
   const mode = () => (S.status && S.status.output !== 'idle' && S.status.mode) || (S.info && S.info.mode) || 'local';
   const path = (suffix) => '/api/v1/channels/' + encodeURIComponent(S.channel) + suffix;
 
@@ -35,6 +39,7 @@
     S.channel = channel;
     const info = await api('GET', path(''));
     S.info = info.ok ? info.data : null;
+    infoAt = Date.now();
     localStorage.setItem(KEY, token);
     $('dLogin').hidden = true;
     $('dMain').hidden = false;
@@ -58,6 +63,8 @@
     chip.className = 'pill' + (mi.cls ? ' ' + mi.cls : '');
     chip.textContent = mi.label;
     chip.setAttribute('data-tip', mi.tip);
+    // Only the exceptions are named: a Test Broadcast or a local test. A normal broadcast says nothing.
+    chip.hidden = mode() === 'public';
     setText('pOutName', mi.dest);
 
     let text = 'Connecting', dot = 'off', sub = '', tip = '';
@@ -262,6 +269,11 @@
     if (r.code === 'unauthorized') { showLogin('This link was revoked or is not valid'); return; }
     S.unreachable = !r.ok;
     if (r.ok) S.status = r.data;
+    if (r.ok && Date.now() - infoAt >= INFO_MS) {
+      infoAt = Date.now();
+      const info = await api('GET', path(''));
+      if (info.ok) S.info = info.data;
+    }
     render();
     if (r.ok && LSR.dockAsk) LSR.dockAsk.update(r.data, path(''));
   }

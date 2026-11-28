@@ -7,6 +7,21 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [0.2.14] - 2026-11-28
+
+### Changed
+
+- The licence is now the GNU Affero General Public License, version 3, replacing the draft
+  community licence. Anyone can use, change and share the relay without warranty, and anyone who
+  sells it, hosts it for others or shares a modified version must offer the source under the
+  same licence. The image carries a matching licence label.
+
+### Fixed
+
+- The OBS dock follows changes made on the dashboard (such as turning Test Broadcast on or off)
+  within a few seconds. Before, it kept the mode it loaded with until OBS was restarted.
+- The mode label on the dashboard and the dock now appears only for a Test Broadcast or a local test. A normal live broadcast shows no label, so it cannot be mistaken for the stream already running.
+
 ## [0.2.13] - 2026-11-27
 
 ### Changed

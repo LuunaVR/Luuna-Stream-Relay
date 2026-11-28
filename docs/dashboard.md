@@ -165,7 +165,7 @@ With `access.enabled` set, the relay does not accept everyone who signs in. Admi
 
 The dock is a small page for OBS's custom browser dock. It stays quiet on purpose and draws only while it is visible. Setting it up is described in [OBS Setup](obs-setup.md#the-obs-dock). It shows:
 
-- the state (**Waiting...**, **Connecting**, **Live**, **Streaming**, **Fallback**, **No Video**, **Offline**), how long it has lasted, and a mode label (**Public**, **Test** or **Local**);
+- the state (**Waiting...**, **Connecting**, **Live**, **Streaming**, **Fallback**, **No Video**, **Offline**), how long it has lasted, and a mode label that appears only for a **Test Broadcast** or a **Local** test (a normal live broadcast shows none);
 - a chart of the last minute of bitrate and the **In**, **Out** and fps numbers;
 - three status rows: **OBS**, **Relay** and the destination;
 - **Ends in** with **Add Time** while the broadcast is on the fallback;

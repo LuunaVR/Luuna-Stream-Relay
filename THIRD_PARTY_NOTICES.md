@@ -1,5 +1,8 @@
 # Third-party notices and licence inventory
 
+LuunaVR's Luuna Stream Relay itself is licensed under the GNU Affero General Public License, version 3 (see
+[LICENSE](LICENSE)). The components below are separate works under their own licences.
+
 ## Code compiled into the relay binaries
 
 | Component | Version | Licence | Notes |

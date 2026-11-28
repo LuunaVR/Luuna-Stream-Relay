@@ -14,6 +14,10 @@ flowchart LR
     Streamer["Streamer"] -.->|"dashboard and OBS dock"| Relay
 ```
 
+![The dashboard while OBS drops out: the relay switches to the fallback and the stream carries on, then returns to OBS](docs/assets/fallback-switch.gif)
+
+*When OBS drops out, the relay switches to your fallback within the same stream, then goes back to OBS when it returns.*
+
 ## Features
 
 - **Passthrough.** Video and audio reach Twitch exactly as OBS encoded them: HEVC or H.264, 1440p at 60 FPS, separate live and VOD audio tracks, Enhanced Broadcasting.
@@ -24,6 +28,26 @@ flowchart LR
 - **Several streamers.** Each person signs in with Twitch and gets their own channel, relay key and approved addresses. Admins see usage, logs and every channel.
 - **Keys stay safe.** OBS only holds a relay key. The Twitch stream key is never stored: the relay keeps an encrypted Twitch login and fetches the key when a stream starts.
 - **Publishing is locked by default.** Streams go to Twitch as private bandwidth tests until the server is deliberately unlocked for real broadcasts.
+
+## Screenshots
+
+These come from the local demo (`scripts/ui-demo.sh`) with a test stream and made-up accounts.
+
+**Dashboard.** Where the stream is, the bitrate in and out, and Start and Stop.
+
+![The Dashboard tab showing OBS, the relay and the destination, with a bitrate chart](docs/assets/dashboard.png)
+
+**Fallback.** Pick a black screen, a picture or a video, and decide when the relay switches.
+
+![The Fallback tab with the three fallback choices and the switching limits](docs/assets/fallback-tab.png)
+
+**Connections.** The steps to point OBS at the relay. Addresses and keys stay blurred until you click them.
+
+![The Connections tab with the Twitch account and the steps to set up OBS](docs/assets/connections-tab.png)
+
+**OBS dock.** A small panel you can put inside OBS.
+
+![The OBS dock showing the stream state, bitrate and a Stop Stream button](docs/assets/dock.png)
 
 ## Quick start
 
@@ -62,4 +86,6 @@ To try it on your own machine first, see [local development](docs/local-developm
 
 ## License
 
-Source-available, not open source. The Luuna Stream Relay Community License allows free personal use, including your own monetized streams, and modification and sharing. It prohibits selling the relay, paid access, or running it as a paid service without written permission. The terms are a draft and until they are final all rights are reserved. See [LICENSE](LICENSE) and the [third-party notices](THIRD_PARTY_NOTICES.md).
+Luuna Stream Relay is free software under the GNU Affero General Public License, version 3 (AGPL-3.0). You can use it, change it and share it, and you take it as it is: there is no warranty and no liability. If you sell it, host it for others, or share a modified version, you must make the complete source of your version available under the same licence, and that applies to every fork too.
+
+Copyright (C) 2026 LuunaVR. The full terms are in [LICENSE](LICENSE), and the licences of what it is built with are in the [third-party notices](THIRD_PARTY_NOTICES.md).
