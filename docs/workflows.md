@@ -13,7 +13,7 @@ permissions unless they need more.
 | CI | Every push to `main`, every pull request, weekly, manual, and as the first step of a release | Runs gofmt, `go vet`, staticcheck and the whole test suite with the race detector on Linux, with the Go build cache kept between runs. Runs `go vet` and the suite on Windows. Builds the container image with a start-up and health smoke test. These three are skipped when a push or pull request changes only Markdown files. Always runs the privacy scan and lints the workflows. |
 | Security | Push to `main` and pull requests (not for Markdown-only changes), weekly, manual | Runs `govulncheck` on the code. Runs CodeQL for Go and JavaScript on public repositories only. |
 | Image Scan | Changes to `Dockerfile`, `go.mod`, `deploy/` or the workflow itself, weekly, manual | Builds the image and fails on known fixable HIGH or CRITICAL vulnerabilities. It also checks the Dockerfiles for risky settings. The scanner is Trivy, a pinned release verified by checksum. |
-| Publish Release | A release published on GitHub's release page, a pushed tag `vX.Y.Z` (or `vX.Y.Z-suffix`), or a manual run | Checks the version against the code, re-runs CI, builds the binaries and the container image, and publishes them. |
+| Publish Release | A manual run with a version, and a release being published on GitHub | A manual run checks the version against the code, re-runs CI, builds the binaries and creates a **draft** release with notes from `CHANGELOG.md`. Publishing the draft builds and pushes the container image. |
 | Deploy | Manual, with approval | Copies the stack files to the server and runs the rollback-safe deploy script. Does nothing until enabled. |
 | Commit format | Push to `main`, pull requests | Checks that every commit message follows the commit message rule. |
 
@@ -35,17 +35,17 @@ change to the repository.
 
 ### Publish Release
 
-Before anything is built, a version job checks that the version looks like `vX.Y.Z` and, unless it has a suffix, that it equals the version in `cmd/luuna-relay/main.go` and the `Dockerfile`. A manual run also refuses a tag that already exists and any branch but `main`. After that and CI, two jobs run:
+Releases start as drafts and nothing is public until you publish one.
 
-- **Binaries** builds `luuna-relay` for Linux (amd64 and arm64) and Windows (amd64) with `CGO_ENABLED=0`, packs each
-  with the license, the third-party notices, `README.md`, `examples/`, `deploy/` and `docs/`, writes `SHA256SUMS`, and
-  creates the GitHub release with generated notes (or adds the files to the release that is already there).
-- **Image** builds the container image with the tag as its version and pushes it to
-  `ghcr.io/<owner>/luuna-stream-relay:<tag>`.
-- Provenance attestations are created for the binaries and the image on public repositories only.
+**Part 1, by hand:** in Actions, run Publish Release with a version such as `v1.2.3`. A version job first checks that the version looks like `vX.Y.Z`, that the tag does not exist yet, that the run is on `main` and, unless it has a suffix, that it equals the version in `cmd/luuna-relay/main.go` and the `Dockerfile`. After CI passes, the draft job:
 
-Nothing in the Publish Release workflow deploys. Deploying is the separate Deploy workflow, described in
-[deployment.md](deployment.md).
+- takes the release notes from the matching entry in `CHANGELOG.md` and refuses an entry that is missing, or one that uses sections other than Added, Updated, Fixed and Removed, or uses them out of that order;
+- builds `luuna-relay` for Linux (amd64 and arm64) and Windows (amd64) with `CGO_ENABLED=0`, packs each with the license, the third-party notices, `README.md`, `examples/`, `deploy/` and `docs/`, and writes `SHA256SUMS`;
+- creates a **draft** release with those files and the notes (a draft left by an earlier run of the same version is refreshed instead).
+
+**Part 2, when you publish:** you open the draft under Releases, read it, edit the notes if you like, and click Publish release. That creates the tag on the commit that was checked and starts the image job, which builds the container image with the tag as its version and pushes it to `ghcr.io/<owner>/luuna-stream-relay:<tag>`.
+
+Provenance attestations are created for the binaries and the image on public repositories only. Nothing in this workflow deploys. Deploying is the separate Deploy workflow, described in [deployment.md](deployment.md).
 
 ### Deploy
 
@@ -149,18 +149,8 @@ does not match them, and the builds it makes carry the version of the tag.
 
 ## Cutting a Release
 
-1. Update the version in `cmd/luuna-relay/main.go` and the `Dockerfile`, and add the entry to `CHANGELOG.md`.
+1. Update the version in `cmd/luuna-relay/main.go` and the `Dockerfile`, and add the entry to `CHANGELOG.md` with the sections Added, Updated, Fixed and Removed (in that order, leaving out empty ones).
 2. Commit it with a message that follows the rule above, and push it to `main`. Wait for CI to pass.
-3. Publish the release in one of three ways:
-   - **On GitHub:** open Releases, click Draft a new release, choose Create new tag with the version (for example
-     `v0.2.6`), keep the target `main`, and publish. The workflow adds the binaries to that release.
-   - **Manually:** in Actions, choose Publish Release, click Run workflow and enter the version. The workflow creates
-     the tag and the release.
-   - **With Git:** tag the commit and push the tag:
-     ```sh
-     git tag v0.2.6
-     git push origin v0.2.6
-     ```
-4. The workflow publishes the GitHub release with the binaries and `SHA256SUMS`, and pushes the image to
-   `ghcr.io/<owner>/luuna-stream-relay:v0.2.6`.
+3. In Actions, run Publish Release with the version (for example `v0.2.14`). It creates the draft release.
+4. Open the draft under Releases, check the notes and files, and click Publish release. The image is then pushed to `ghcr.io/<owner>/luuna-stream-relay:v0.2.14`.
 5. Deploy it with the Deploy workflow or `remote-deploy.sh`, as described in [deployment.md](deployment.md).

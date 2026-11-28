@@ -137,7 +137,7 @@ certificate on the first start, and the rtmps port answers once the certificate 
 
 ### From a Release Image
 
-A release (a tag `vX.Y.Z`, see Publish Release in [workflows.md](workflows.md)) makes the workflow publish the image to GitHub's container registry as
+Publishing a release (see Publish Release in [workflows.md](workflows.md)) makes the workflow publish the image to GitHub's container registry as
 `ghcr.io/<owner>/luuna-stream-relay:vX.Y.Z` (owner in lower case). If the package is private, log the server in once
 with a fine-grained token that can only read packages:
 

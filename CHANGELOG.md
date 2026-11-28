@@ -7,9 +7,18 @@ The repository history was squashed, so the 0.1.0 entry is grouped by feature in
 change, and 0.2.1 and 0.2.2 are described as separate steps of the dock chart work even though
 they share commits with 0.2.0 and 0.2.3.
 
+## [Unreleased]
+
+### Updated
+
+- Releases start as drafts. The Publish Release workflow builds the binaries and creates a draft
+  release with notes taken from this changelog. Nothing is public until you publish the draft, and
+  publishing it starts the build and push of the container image. Entries use the sections Added,
+  Updated, Fixed and Removed, in that order.
+
 ## [0.2.14] - 2026-11-28
 
-### Changed
+### Updated
 
 - The licence is now the GNU Affero General Public License, version 3, replacing the draft
   community licence. Anyone can use, change and share the relay without warranty, and anyone who

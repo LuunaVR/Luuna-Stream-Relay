@@ -1,26 +1,24 @@
 name: Publish Release
 
-# Runs when a release is published on GitHub's release page (which creates the
-# tag), when a version tag is pushed, or by hand (Actions, Publish Release, Run
-# workflow, with a version such as v1.2.3). It checks that the version matches the
-# one in the code, re-runs the CI checks, builds the binaries and the container
-# image, and publishes them (a GitHub release with checksums, and the image on
-# GitHub's container registry). A release made on the page gets the files added
-# to it; a manual run creates the tag and the release on the main branch.
-# Build provenance attestations are created for public repositories only (they
-# need a paid plan on private ones). Nothing here deploys anything: deploying is
-# the separate, manually approved Deploy workflow.
+# Releases start as drafts that you publish by hand. Run it from Actions, Publish
+# Release, Run workflow, with a version such as v1.2.3: it checks that the version
+# matches the one in the code, re-runs the CI checks, builds the binaries, and creates
+# a DRAFT release with the binaries, their checksums and the notes taken from the
+# matching entry in CHANGELOG.md. Nothing is public until you open the draft under
+# Releases, read it, and click Publish release. Publishing it (which also creates the
+# tag) starts the second part: the container image is built and pushed to GitHub's
+# container registry. Build provenance attestations are created for public
+# repositories only (they need a paid plan on private ones). Nothing here deploys
+# anything: deploying is the separate, manually approved Deploy workflow.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to publish, for example v1.2.3 (must match the version in the code)"
+        description: "Version to draft, for example v1.2.3 (must match the version in the code and have an entry in CHANGELOG.md)"
         required: true
         type: string
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -43,17 +41,19 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -eu
           fail() { echo "::error::$1"; exit 1; }
-          if [ "$EVENT" = workflow_dispatch ]; then
-            [ "$REF" = refs/heads/main ] || fail "Run this workflow from the main branch."
-            tag="$INPUT_VERSION"
-          else
-            tag="$REF_NAME"
-          fi
+          case "$EVENT" in
+            workflow_dispatch)
+              [ "$REF" = refs/heads/main ] || fail "Run this workflow from the main branch."
+              tag="$INPUT_VERSION"
+              ;;
+            release) tag="$RELEASE_TAG" ;;
+            *) fail "Unexpected event $EVENT." ;;
+          esac
           printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
             || fail "The version must look like v1.2.3."
           version="${tag#v}"
@@ -74,15 +74,17 @@ jobs:
 
   checks:
     name: CI
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/ci.yml
 
-  binaries:
-    name: Binaries
+  draft:
+    name: Draft Release
+    if: github.event_name == 'workflow_dispatch'
     needs: [version, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write # create the release and upload its files
+      contents: write # create the draft release and upload its files
       id-token: write # build provenance (public repositories)
       attestations: write
     steps:
@@ -93,6 +95,33 @@ jobs:
         with:
           go-version: "1.27.4"
           cache: false
+      - name: Take the release notes from the changelog
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -eu
+          fail() { echo "::error::$1"; exit 1; }
+          # The entry of this version: the lines under "## [X.Y.Z]" up to the next "## [".
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && index($0, "## [") == 1 { exit }
+            on { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > notes.md
+          [ -s notes.md ] || fail "CHANGELOG.md has no entry for $VERSION."
+          # Only these sections, in this order: Added, Updated, Fixed, Removed.
+          last=0
+          grep '^### ' notes.md | sed 's/^### //' | while IFS= read -r section; do
+            case "$section" in
+              Added) n=1 ;;
+              Updated) n=2 ;;
+              Fixed) n=3 ;;
+              Removed) n=4 ;;
+              *) echo "::error::Unknown changelog section '$section'. Use Added, Updated, Fixed or Removed."; exit 1 ;;
+            esac
+            [ "$n" -gt "$last" ] || { echo "::error::Changelog sections must be in the order Added, Updated, Fixed, Removed."; exit 1; }
+            last=$n
+          done
+          cat notes.md
       - name: Build
         env:
           TAG: ${{ needs.version.outputs.tag }}
@@ -123,26 +152,26 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
-      - name: Publish the release
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
-          EVENT: ${{ github.event_name }}
         run: |
           set -eu
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # The release was made on GitHub's release page, which also made the tag: add the files.
+            # A draft of this version is left from an earlier run: refresh its files and notes.
             gh release upload "$TAG" dist/* --clobber
-          elif [ "$EVENT" = workflow_dispatch ]; then
-            # The tag does not exist yet: the release creates it on the commit that was checked.
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --target "$GITHUB_SHA"
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes --verify-tag
+            # The tag does not exist yet: publishing the draft creates it on the commit that was checked.
+            gh release create "$TAG" dist/* --draft --title "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
           fi
+          echo "Draft release $TAG created. Review it under Releases and click Publish release." >> "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Image
-    needs: [version, checks]
+    if: github.event_name == 'release'
+    needs: [version]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
