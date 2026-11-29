@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Luuna Stream Relay dock</title>
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/dock.css">
+</head>
+<body>
+<main class="dock">
+
+  <section id="dLogin" class="stack" hidden>
+    <p class="note muted" id="dLoginMsg">Open the dock link from the dashboard, Connections tab</p>
+  </section>
+
+  <section id="dMain" class="stack" hidden>
+
+    <!-- State, time and the last minute of bitrate -->
+    <div class="hero" id="dHero">
+      <div class="top">
+        <i id="dDot" class="dot off"></i>
+        <b id="dState" class="state" data-tip="">Connecting</b>
+        <span id="dMode" class="pill" data-tip="">-</span>
+      </div>
+      <div id="dSub" class="timer num"></div>
+      <div class="spark">
+        <canvas id="dSpark" aria-label="Bitrate over the last minute"></canvas>
+      </div>
+      <div class="stats num">
+        <span class="st in" data-tip="Bitrate from OBS"><i></i>In <b id="nIn">0</b></span>
+        <span class="st out" data-tip="Bitrate to the destination"><i></i>Out <b id="nOut">0</b></span>
+        <span class="st fps" data-tip="Frame rate from OBS"><b id="nFps">-</b> fps</span>
+      </div>
+    </div>
+
+    <!-- OBS, the relay and where it goes -->
+    <div class="flow">
+      <div id="pObs" class="node" data-tip=""><i class="dot off"></i><span class="k">OBS</span><span class="v"></span></div>
+      <span class="link" id="lObs" aria-hidden="true"></span>
+      <div id="pRelay" class="node" data-tip=""><i class="dot off"></i><span class="k">Relay</span><span class="v"></span></div>
+      <span class="link" id="lOut" aria-hidden="true"></span>
+      <div id="pOut" class="node" data-tip=""><i class="dot off"></i><span id="pOutName" class="k">Twitch</span><span class="v"></span></div>
+    </div>
+
+    <div id="dOutage" class="note-card outage-line" hidden>
+      <span>Ends in <b id="dOutageTime" class="num">0:00</b></span>
+      <button id="dAdd" class="btn dockbtn" type="button">Add Time</button>
+    </div>
+    <p id="dAlert" class="note-card" hidden></p>
+
+    <div class="actions">
+      <button id="dToggle" class="btn dockbtn primary" type="button" disabled>Start Stream</button>
+      <a class="btn dockbtn ghost dashlink" href="index.html" target="_blank" rel="noopener noreferrer">Dashboard</a>
+    </div>
+  </section>
+</main>
+
+<!-- A connection from a new address is waiting: approve or deny it right here. -->
+<div id="dAsk" class="ask" role="alertdialog" aria-labelledby="dAskTitle" hidden>
+  <div class="askbox">
+    <h2 id="dAskTitle">New OBS connection</h2>
+    <p class="askwho"><input id="dAskAddr" class="field" type="text" readonly aria-label="Address"></p>
+    <p id="dAskWhen" class="muted"></p>
+    <div class="askbtns">
+      <button id="dAskNo" class="btn dockbtn ghost" type="button">Deny</button>
+      <button id="dAskYes" class="btn dockbtn primary" type="button">Approve</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+  <h2 id="confirmTitle"></h2>
+  <p id="confirmBody"></p>
+  <div class="btns">
+    <button id="confirmNo" class="btn ghost" type="button">Cancel</button>
+    <button id="confirmYes" class="btn primary" type="button">Confirm</button>
+  </div>
+</dialog>
+
+<div id="tip" role="tooltip" hidden></div>
+<script src="assets/mock.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/dock-ask.js"></script>
+<script src="assets/dock.js"></script>
+</body>
+</html>

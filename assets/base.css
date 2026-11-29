@@ -1,0 +1,127 @@
+/* Shared styles: design tokens, buttons, fields, dialog, tooltip. */
+:root {
+  --bg: #0b0b0e;
+  --surface: #141418;
+  --surface-2: #1b1b21;
+  --line: #2a2a33;
+  --text: #ececf1;
+  --muted: #9a9aa8;
+  --purple: #9146ff;
+  --purple-hi: #a970ff;
+  --ok: var(--purple); /* Twitch purple, never green: red and green look alike to many people */
+  --amber: #d4a72c;
+  --red: #d4545a;
+  --radius: 16px;
+  --radius-ctl: 10px; /* buttons, fields, chips: rounded corners, flat sides */
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+html { scrollbar-gutter: stable; } /* the page does not change width when a scrollbar comes and goes */
+body { font: 14px/1.45 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+h3 { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+a { color: var(--purple-hi); }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+
+/* Buttons: rounded corners with flat sides, never white. */
+.btn {
+  appearance: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: var(--radius-ctl);
+  padding: 9px 16px;
+  min-height: 38px;
+  font: inherit; font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+.btn:hover:not(:disabled) { border-color: #3a3a46; background: #22222a; }
+.btn.primary { background: var(--purple); border-color: var(--purple); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--purple-hi); border-color: var(--purple-hi); }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: #e0646a; border-color: #e0646a; }
+.btn.ghost { background: transparent; }
+.btn.wide { width: 100%; }
+.btn.big { min-height: 48px; padding: 12px 26px; font-size: 15px; }
+.btn.small { min-height: 30px; padding: 4px 12px; font-size: 12px; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+:focus-visible { outline: 2px solid var(--purple-hi); outline-offset: 2px; }
+
+.field {
+  width: 100%;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-ctl);
+  padding: 10px 14px; font: inherit; min-height: 40px;
+}
+select.field { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 17px, calc(100% - 12px) 17px; background-size: 5px 5px; background-repeat: no-repeat; }
+.check { display: block; margin: 8px 2px; color: var(--muted); }
+.note { font-size: 12px; margin: 6px 2px; }
+.note.bad { color: var(--red); }
+
+/* Status colours always come with a word and a shape (circle, diamond, square),
+   never colour alone. */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.25); }
+.dot.warn { background: var(--amber); border-radius: 2px; transform: rotate(45deg) scale(0.9); box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.18); }
+.dot.bad { background: var(--red); border-radius: 2px; box-shadow: 0 0 0 3px rgba(212, 84, 90, 0.18); }
+.dot.off { background: #7d7d8a; }
+.dot.info { background: #6cc4f5; border-radius: 2px; transform: rotate(45deg) scale(0.9); box-shadow: 0 0 0 3px rgba(108, 196, 245, 0.2); } /* fallback: blue, and a diamond like the other warnings so it is not colour alone */
+.dot.accent { background: var(--purple); box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.22); }
+
+/* Dialog: centered, a thin accent line on top (purple, or red when it is risky). */
+dialog {
+  position: relative; overflow: hidden; text-align: center;
+  background: linear-gradient(180deg, #1b1b22 0%, var(--surface) 70%); color: var(--text);
+  border: 1px solid #34343f; border-radius: 18px;
+  padding: 30px 24px 22px; width: min(92vw, 400px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+}
+dialog::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+  background: linear-gradient(90deg, var(--purple), var(--purple-hi));
+}
+dialog[data-tone="danger"]::before { background: linear-gradient(90deg, #b8404a, var(--red)); }
+dialog[open] { animation: dlg-in 0.16s ease-out; }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+dialog::backdrop { background: rgba(5, 5, 8, 0.7); backdrop-filter: blur(3px); }
+dialog h2 { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; margin-bottom: 8px; }
+dialog p { color: var(--muted); margin-bottom: 22px; line-height: 1.5; }
+dialog .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+dialog .btns .btn { min-width: 120px; }
+
+/* Tooltip */
+#tip {
+  position: fixed; z-index: 50; max-width: 260px;
+  background: #23232b; color: var(--text);
+  border: 1px solid #34343f; border-radius: 10px;
+  padding: 7px 10px; font-size: 12px; line-height: 1.4;
+  box-shadow: var(--shadow); pointer-events: none;
+  opacity: 0; transition: opacity 0.25s ease-in 0.5s; /* waits half a second, then fades in, so passing over things shows nothing */
+}
+#tip.show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
+#confirmBody .cline { display: block; }
+#confirmBody .cline + .cline { margin-top: 6px; }
+#confirmBody a { color: var(--purple-hi, var(--purple)); text-decoration: underline; text-underline-offset: 2px; }
+[data-tip] { cursor: help; }
+button[data-tip], a[data-tip] { cursor: pointer; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60;
+  background: #23232b; border: 1px solid #34343f; border-radius: 12px; padding: 9px 16px; box-shadow: var(--shadow);
+  max-width: min(92vw, 420px); text-align: center;
+}
+.toast.bad { border-color: rgba(212, 84, 90, 0.6); color: #f3b3b6; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
