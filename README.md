@@ -2,6 +2,8 @@
 
 A private, self-hosted relay between OBS and Twitch. It passes OBS's encoded video through without re-encoding, and keeps the same Twitch broadcast running on a fallback picture or video when OBS or the home internet connection drops.
 
+**[Try the demo](https://luunavr.github.io/Luuna-Stream-Relay/)**: the real dashboard and OBS dock in your browser, on made-up data. Start a stream, cut OBS and watch the fallback take over. Nothing to install, and nothing connects to Twitch.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/overview-dark.png">
   <img alt="Diagram: OBS sends video to the Luuna Stream Relay on your server, which sends one stream to Twitch; the dashboard controls the relay" src="docs/assets/diagrams/overview-light.png">

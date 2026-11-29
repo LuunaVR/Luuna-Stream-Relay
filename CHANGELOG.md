@@ -13,6 +13,9 @@ they share commits with 0.2.0 and 0.2.3.
 
 - The README links a clip from a real stream: the internet cable is unplugged, the fallback video
   plays for the viewers, and the live stream returns.
+- A demo of the dashboard and the OBS dock that runs in the browser on made-up data, linked at the
+  top of the README. Start a stream, cut OBS and watch the fallback take over. It lives on its own
+  `pages` branch and does not connect to OBS, a server or Twitch.
 
 ### Updated
 

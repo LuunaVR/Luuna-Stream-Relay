@@ -61,6 +61,16 @@ It takes a release tag as input, checks that it looks like one, copies `compose.
 `.github/dependabot.yml` proposes weekly updates for the pinned GitHub Actions, the base images in the `Dockerfile`
 and the images in `deploy/`.
 
+### Demo Site
+
+The demo linked from the README is not built by a workflow. It is the `pages` branch, which GitHub Pages publishes
+as it is (Settings, Pages, Deploy from a branch, `pages`, `/ (root)`). The branch holds copies of the dashboard and dock
+files from `main` plus `assets/mock.js`, a small simulation that answers the API calls, so nothing in it contacts a
+relay, OBS or Twitch. When the dashboard changes, check out `pages` in a separate worktree and run `build.sh` there
+with the path to `internal/control/web` (its README has the exact command). `scripts/privacy-scan.sh` and the
+pre-commit hook always scan the main checkout, so in a worktree they see nothing: run `lsr-privacyscan --staged` from
+inside the worktree instead, and check that it fails on a planted test word before trusting a pass.
+
 ## Git Hooks
 
 Turn the hooks on once per clone:
