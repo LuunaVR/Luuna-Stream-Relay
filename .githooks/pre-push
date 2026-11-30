@@ -15,7 +15,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     (cd "$ROOT" && sh ./scripts/check-commit-messages.sh "$remote_sha" "$local_sha")
   fi
 done
+# The project rules read the checkout being pushed from (a linked worktree is its own checkout), and
+# then every file version the pushed commits bring in, including one that a later commit removes.
 "$ROOT/scripts/privacy-scan.sh"
+for sha in $pushed; do
+  "$ROOT/scripts/privacy-scan.sh" --pushed "$sha"
+done
 GL="$ROOT/.local/tools/gitleaks/gitleaks"
 [ -x "$GL" ] || GL="$ROOT/.local/tools/gitleaks/gitleaks.exe"
 [ -x "$GL" ] || { echo "pre-push: gitleaks is missing; run scripts/install-tools.sh" >&2; exit 1; }

@@ -28,6 +28,13 @@ they share commits with 0.2.0 and 0.2.3.
   publishing it starts the build and push of the container image. Entries use the sections Added,
   Updated, Fixed and Removed, in that order.
 
+### Fixed
+
+- The privacy scan in the commit and push checks now scans the git worktree you commit or push
+  from. Before, it always scanned the main checkout, so work done in a separate worktree was not
+  checked. The push check also reads every file version the pushed commits bring in, so something
+  added in one commit and removed in the next is still caught.
+
 ## [0.2.14] - 2026-11-28
 
 ### Updated

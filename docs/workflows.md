@@ -67,9 +67,8 @@ The demo linked from the README is not built by a workflow. It is the `pages` br
 as it is (Settings, Pages, Deploy from a branch, `pages`, `/ (root)`). The branch holds copies of the dashboard and dock
 files from `main` plus `assets/mock.js`, a small simulation that answers the API calls, so nothing in it contacts a
 relay, OBS or Twitch. When the dashboard changes, check out `pages` in a separate worktree and run `build.sh` there
-with the path to `internal/control/web` (its README has the exact command). `scripts/privacy-scan.sh` and the
-pre-commit hook always scan the main checkout, so in a worktree they see nothing: run `lsr-privacyscan --staged` from
-inside the worktree instead, and check that it fails on a planted test word before trusting a pass.
+with the path to `internal/control/web` (its README has the exact command). The hooks and the privacy scan work in a
+worktree like in any checkout: they scan the worktree you commit or push from.
 
 ## Git Hooks
 
@@ -87,7 +86,7 @@ Gitleaks part of the scan.
 |---|---|
 | `pre-commit` | Runs the privacy scan on the staged snapshot (`scripts/privacy-scan.sh --staged`). |
 | `commit-msg` | Checks the message against the commit message rule. |
-| `pre-push` | Checks the message of every commit being pushed, runs the privacy scan on the whole tree, and runs Gitleaks over the history that is being pushed. |
+| `pre-push` | Checks the message of every commit being pushed, runs the privacy scan on the checkout you push from, runs the project rules on every file version the pushed commits bring in (including one that a later commit removes), and runs Gitleaks over the history that is being pushed. |
 
 ## Commit Message Format
 
@@ -137,7 +136,13 @@ ignored.
 ./scripts/install-tools.sh     # pinned Gitleaks, actionlint and shellcheck into .local/tools
 ./scripts/privacy-scan.sh      # the working tree
 ./scripts/privacy-scan.sh --staged
+./scripts/privacy-scan.sh --pushed <commit>   # what pushing that commit would publish (project rules only)
 ```
+
+The script scans the repository it is run from, which can be a linked git worktree, and takes Gitleaks and its
+configuration from the checkout that holds the script. `--pushed` reads every file version reachable from the commit
+that no remote-tracking branch has yet, so content that was added and then removed in a later commit is still checked.
+The pre-push hook runs it for each pushed commit and runs Gitleaks over the history itself.
 
 ## Versioning
 
