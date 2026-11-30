@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -464,8 +466,7 @@ func newAccounts(cfg *config.Config, log *slog.Logger) (*twitchauth.Service, err
 }
 
 // healthcheck asks the relay running with this configuration whether it is
-// ready. It talks to the control address on this machine only; a self-signed or
-// proxy-issued certificate on that loopback call is not verified.
+// ready. Its TLS probe trusts the configured certificate and verifies its name.
 func healthcheck(cfgPath string) int {
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -483,7 +484,11 @@ func healthcheck(cfgPath string) int {
 	client := &http.Client{Timeout: 4 * time.Second}
 	if cfg.Control.TLSCertFile != "" {
 		scheme = "https"
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec // loopback readiness probe only
+		tlsConfig, err := healthcheckTLSConfig(cfg.Resolve(cfg.Control.TLSCertFile))
+		if err != nil {
+			return 1
+		}
+		client.Transport = &http.Transport{TLSClientConfig: tlsConfig}
 	}
 	resp, err := client.Get(scheme + "://" + net.JoinHostPort(host, port) + "/readyz")
 	if err != nil {
@@ -494,6 +499,37 @@ func healthcheck(cfgPath string) int {
 		return 1
 	}
 	return 0
+}
+
+func healthcheckTLSConfig(certPath string) (*tls.Config, error) {
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(certPEM)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, errors.New("healthcheck: TLS certificate file contains no PEM certificate")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	serverName := ""
+	if len(cert.DNSNames) > 0 {
+		serverName = cert.DNSNames[0]
+	} else if len(cert.IPAddresses) > 0 {
+		serverName = cert.IPAddresses[0].String()
+	}
+	if serverName == "" {
+		return nil, errors.New("healthcheck: TLS certificate has no DNS or IP subject alternative name")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(cert)
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    roots,
+		ServerName: serverName,
+	}, nil
 }
 
 func loadClip(ch *relay.Channel, path string) error {
