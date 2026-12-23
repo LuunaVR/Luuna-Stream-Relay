@@ -19,7 +19,7 @@ COPY internal ./internal
 # -trimpath and -buildvcs=false keep local paths and VCS metadata out of the binary.
 RUN CGO_ENABLED=0 GOFLAGS="-trimpath -buildvcs=false" go build -ldflags="-s -w -X main.version=${VERSION}" -o /out/luuna-relay ./cmd/luuna-relay
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 ARG VERSION
 LABEL org.opencontainers.image.title="Luuna Stream Relay" \
       org.opencontainers.image.description="Private, self-hosted Twitch relay with seamless failover" \
